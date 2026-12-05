@@ -52,6 +52,7 @@ object EhTagDatabase {
     const val TYPE_START = 1
     const val TYPE_CONTAIN = 2
     private lateinit var tagGroups: TagGroups
+    @Volatile private var canonicalIndex: Map<String, Map<String, String>> = emptyMap()
     private val dir = AppConfig.getFilesDir("tag-translations")
     private val urls = getMetadata(EhApplication.application)
     private val sha1Name = urls?.get(0)!!
@@ -69,9 +70,33 @@ object EhTagDatabase {
     private fun updateData(source: BufferedSource) {
         try {
             tagGroups = JSONObject(source.readString(StandardCharsets.UTF_8)).toTagGroups()
+            canonicalIndex = emptyMap()
         } catch (e: JSONException) {
             Log.e(TAG, "Error", e)
         }
+    }
+
+    fun findCanonicalTag(prefix: String, candidate: String): String? {
+        if (!isInitialized() || candidate.isBlank()) return null
+        val group = tagGroups[prefix] ?: return null
+        val lower = candidate.trim().lowercase()
+        if (group.containsKey(lower)) return lower
+        val normalized = candidate.removeSpace().lowercase()
+        if (normalized.isEmpty()) return null
+        val index = canonicalIndex[prefix] ?: buildCanonicalIndex(prefix, group)
+        return index[normalized]
+    }
+
+    private fun buildCanonicalIndex(prefix: String, group: TagGroup): Map<String, String> {
+        val map = HashMap<String, String>(group.size * 2)
+        for ((key, value) in group) {
+            val normKey = key.removeSpace().lowercase()
+            if (normKey.isNotEmpty()) map.putIfAbsent(normKey, key)
+            val normVal = value.removeSpace().lowercase()
+            if (normVal.isNotEmpty()) map.putIfAbsent(normVal, key)
+        }
+        canonicalIndex = canonicalIndex + (prefix to map)
+        return map
     }
 
     fun getTranslation(prefix: String? = NAMESPACE_PREFIX, tag: String?): String? = tagGroups[prefix]?.get(tag)?.trim()?.takeIf { it.isNotEmpty() }

@@ -330,7 +330,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 AdPages.store.change(galleryInfo.gid, mSpiderDen.downloadDir) { it.copy(checked = emptySet(), manualComplete = false) }
             }
         }
-        AdCleaner.scan(mSpiderInfo)
+        AdCleaner.scan(mSpiderInfo, tailPages = Settings.adTailPages)
     }
 
     fun forceRequest(index: Int) {

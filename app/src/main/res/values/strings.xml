@@ -725,19 +725,21 @@
 
     <string name="ad_settings">Ad pages</string>
     <string name="ad_auto">Clean ad pages after download</string>
-    <string name="ad_auto_summary">Scan the last 7 pages of galleries tagged other:extraneous ads for QR codes. Restored pages are excluded.</string>
+    <string name="ad_auto_summary">Scan the last %1$d pages of galleries tagged other:extraneous ads for QR codes. Restored pages are excluded.</string>
+    <string name="ad_tail_pages">Trailing pages to scan</string>
+    <string name="ad_tail_pages_summary">Number of pages at the end of a gallery to scan for QR codes (default 10)</string>
     <string name="ad_clean_all">Clean existing downloads / continue</string>
     <string name="ad_clean_all_summary">Process completed downloads using local tags; unknown tags wait for metadata sync.</string>
     <string name="ad_pause">Pause ad cleanup</string>
     <string name="ad_status">Ad cleanup status</string>
-    <string name="ad_bulk_confirm">Scan the last 7 pages of completed galleries tagged other:extraneous ads. Pages with QR codes will be marked and their images deleted. Page numbers remain intact. A normal page can also contain a QR code; use Refresh from its page menu to restore it.</string>
+    <string name="ad_bulk_confirm">Scan the last %1$d pages of completed galleries tagged other:extraneous ads. Pages with QR codes will be marked and their images deleted. Page numbers remain intact. A normal page can also contain a QR code; use Refresh from its page menu to restore it.</string>
     <string name="ad_page_placeholder">This page was marked as an ad; its image was deleted. Long-press → Refresh to restore.</string>
     <string name="ad_mark_page">Mark this page as an ad and delete image</string>
     <string name="ad_mark_complete">Mark this gallery as cleaned</string>
-    <string name="ad_scan_gallery">Recheck last 7 pages for QR codes</string>
+    <string name="ad_scan_gallery">Recheck last %1$d pages for QR codes</string>
     <string name="ad_mark_confirm">Mark this page as an ad and delete its downloaded and cached images? Use Refresh to undo and download it again.</string>
-    <string name="ad_scan_confirm">Scan existing images in the last 7 pages, even without an ad tag. QR pages will be marked and deleted. Previously restored pages will be kept. No images are downloaded for this scan.</string>
-    <string name="ad_complete_confirm">Mark this gallery as manually cleaned and skip future automatic QR scans? Existing ad marks will remain. Recheck last 7 pages resumes scanning.</string>
+    <string name="ad_scan_confirm">Scan existing images in the last %1$d pages, even without an ad tag. QR pages will be marked and deleted. Previously restored pages will be kept. No images are downloaded for this scan.</string>
+    <string name="ad_complete_confirm">Mark this gallery as manually cleaned and skip future automatic QR scans? Existing ad marks will remain. Recheck last %1$d pages resumes scanning.</string>
     <string name="ad_restore_confirm">Remove the ad mark and download this page again? Automatic cleanup will keep this page until you manually mark it as an ad.</string>
     <string name="ad_action_done">Ad decisions saved. Missing or unreadable pages remain unchecked.</string>
     <string name="ad_action_failed">Could not complete cleanup. Saved marks are retained; retry to finish deleting images.</string>
@@ -753,4 +755,8 @@
     <string name="ad_storage_failed">Unable to measure storage; check directory access.</string>
     <string name="ad_gallery_status">Marked ad pages: %1$d · tail pages checked: %2$d / %3$d</string>
     <string name="ad_manually_complete">Manually marked as cleaned; automatic scans are skipped</string>
+    <string name="download_author_view">Author view</string>
+    <string name="download_author_unknown">Unknown author</string>
+    <string name="download_author_folder_summary">%1$d galleries · %2$d opens</string>
+    <string name="download_author_badge">Author</string>
 </resources>

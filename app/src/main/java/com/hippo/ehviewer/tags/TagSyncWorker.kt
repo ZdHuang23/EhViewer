@@ -39,6 +39,7 @@ class TagSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                     when (val metadata = response[item.gid]) {
                         is TagMetadata.Available -> {
                             dao.save(item, metadata.tags)
+                            AuthorIndex.onTagsSaved(applicationContext, item.gid, metadata.tags)
                         }
                         TagMetadata.Unavailable -> dao.put(item.copy(status = "unavailable"))
                         else -> dao.put(item.copy(attempts = item.attempts + 1, status = if (item.attempts >= 2) "failed" else "pending"))

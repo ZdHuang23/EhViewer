@@ -24,34 +24,35 @@ class AdCleanerTest {
     @get:Rule val temp = TemporaryFolder()
     private val info = SpiderInfo(50, "t", 10)
 
-    private fun gallery(): File = temp.newFolder().also { dir ->
-        (1..10).forEach { File(dir, "%08d.jpg".format(it)).writeText("page $it") }
+    private fun gallery(pages: Int = 10): File = temp.newFolder().also { dir ->
+        (1..pages).forEach { File(dir, "%08d.jpg".format(it)).writeText("page $it") }
     }
 
     @Test fun deletesOnlyTailQrAfterDurableMarkAndKeepsPageNumbering() = runBlocking {
-        val dir = gallery()
+        val dir = gallery(15)
+        val longInfo = SpiderInfo(50, "t", 15)
         val uni = UniFile.fromFile(dir)!!
         val root = temp.newFolder()
         val store = AdPageStore(root)
         val scanned = mutableListOf<String>()
         val changed = mutableListOf<Int>()
-        val report = AdCleaner.scan(info, store, uni, { file ->
+        val report = AdCleaner.scan(longInfo, store, uni, { file ->
             scanned.add(file.name!!)
-            file.name == "00000010.jpg"
+            file.name == "00000015.jpg"
         }, { gid, index ->
             // A fresh process can already read the tombstone before the first deletion.
-            assertTrue(index in AdPageStore(root).load(gid, "t", 10, uni).ads)
+            assertTrue(index in AdPageStore(root).load(gid, "t", 15, uni).ads)
             val deleted = File(dir, "%08d.jpg".format(index + 1)).delete()
             AdCleaner.Deletion(deleted, true)
         }, { _, index -> changed.add(index) })
-        assertEquals(7, scanned.size)
-        assertFalse(scanned.contains("00000003.jpg"))
+        assertEquals(10, scanned.size)
+        assertFalse(scanned.contains("00000005.jpg"))
         assertEquals(1, report.removed)
-        assertEquals(listOf(9), changed)
-        assertTrue(File(dir, "00000009.jpg").exists())
-        assertFalse(File(dir, "00000010.jpg").exists())
-        assertEquals(10, store.get(50).pages)
-        val repeat = AdCleaner.scan(info, store, uni, { error("Already checked") }, { _, _ -> AdCleaner.Deletion(false, true) }, { _, _ -> })
+        assertEquals(listOf(14), changed)
+        assertTrue(File(dir, "00000014.jpg").exists())
+        assertFalse(File(dir, "00000015.jpg").exists())
+        assertEquals(15, store.get(50).pages)
+        val repeat = AdCleaner.scan(longInfo, store, uni, { error("Already checked") }, { _, _ -> AdCleaner.Deletion(false, true) }, { _, _ -> })
         assertEquals(0, repeat.removed)
     }
 
@@ -89,7 +90,7 @@ class AdCleanerTest {
         File(dir, "00000010.jpg").delete()
         val store = AdPageStore(temp.newFolder())
         val result = AdCleaner.scan(info, store, UniFile.fromFile(dir)!!, { null }, { _, _ -> error("No deletion") }, { _, _ -> })
-        assertEquals(7, result.incomplete)
+        assertEquals(10, result.incomplete)
         assertTrue(store.get(50).checked.isEmpty())
     }
 
@@ -125,8 +126,8 @@ class AdCleanerTest {
             fail("Expected mirror failure")
         } catch (_: IllegalStateException) {
             assertEquals(0, deletes)
-            assertTrue(File(dir, "00000004.jpg").exists())
-            assertTrue(3 in AdPageStore(root).load(50, "t", 10, uni).ads)
+            assertTrue(File(dir, "00000001.jpg").exists())
+            assertTrue(0 in AdPageStore(root).load(50, "t", 10, uni).ads)
         }
         blocked.delete()
         val fresh = AdPageStore(root)
@@ -136,7 +137,7 @@ class AdCleanerTest {
             AdCleaner.Deletion(File(dir, "%08d.jpg".format(index + 1)).delete(), true)
         }, { _, _ -> })
         assertEquals(1, result.removed)
-        assertFalse(File(dir, "00000004.jpg").exists())
+        assertFalse(File(dir, "00000001.jpg").exists())
     }
 
     @Test fun cancellationPropagatesAndNextRunContinuesCheckedPages() = runBlocking {
@@ -157,6 +158,6 @@ class AdCleanerTest {
             calls++
             false
         }, { _, _ -> error("No deletion") }, { _, _ -> })
-        assertEquals(5, calls)
+        assertEquals(8, calls)
     }
 }

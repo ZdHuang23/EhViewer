@@ -119,10 +119,15 @@ class DownloadFragment : BasePreferenceFragment() {
             }
         refreshTagStatus()
         findPreference<Preference>("ad_clean_all")?.setOnPreferenceClickListener {
-            AlertDialog.Builder(requireContext()).setMessage(R.string.ad_bulk_confirm)
+            AlertDialog.Builder(requireContext()).setMessage(getString(R.string.ad_bulk_confirm, Settings.adTailPages))
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     com.hippo.ehviewer.ads.AdCleanupWorker.schedule(requireContext(), bulk = true)
                 }.setNegativeButton(android.R.string.cancel, null).show()
+            true
+        }
+        findPreference<Preference>(Settings.KEY_AD_TAIL_PAGES)?.setOnPreferenceChangeListener { _, value ->
+            val pages = (value as? Int ?: Settings.DEFAULT_AD_TAIL_PAGES).coerceAtLeast(1)
+            findPreference<Preference>("ad_auto")?.summary = getString(R.string.ad_auto_summary, pages)
             true
         }
         listOf("ad_auto", "ad_paused").forEach { key ->
@@ -148,6 +153,7 @@ class DownloadFragment : BasePreferenceFragment() {
     private fun refreshAdStatus() {
         val active = adJobs.lastOrNull { it.state == androidx.work.WorkInfo.State.RUNNING }
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+        findPreference<Preference>("ad_auto")?.summary = getString(R.string.ad_auto_summary, Settings.adTailPages)
         val data = active?.progress
         val state = when {
             prefs.getBoolean("ad_paused", false) -> getString(R.string.ad_state_paused)

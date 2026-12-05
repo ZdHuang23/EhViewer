@@ -12,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "gallery_tag_sync")
 data class TagSync(
@@ -25,6 +27,23 @@ data class TagSync(
 
 @Entity(tableName = "gallery_tags", primaryKeys = ["gid", "namespace", "name"], indices = [Index(value = ["namespace", "name", "gid"])])
 data class GalleryTag(val gid: Long, val namespace: String, val name: String)
+
+@Entity(tableName = "gallery_authors", indices = [Index(value = ["authorKey"])])
+data class GalleryAuthor(
+    @PrimaryKey val gid: Long,
+    val authorKey: String,
+    val artist: String?,
+    val groupName: String?,
+    val source: String,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "gallery_stats")
+data class GalleryStats(
+    @PrimaryKey val gid: Long,
+    val openCount: Int = 0,
+    val lastOpenedAt: Long = 0,
+)
 
 @Dao
 abstract class GalleryTagDao {
@@ -78,16 +97,72 @@ abstract class GalleryTagDao {
             put((old ?: TagSync(gid, token)).copy(token = token, status = if (token.isNullOrBlank()) "missing" else "pending", attempts = 0))
         }
     }
+    @Query("SELECT * FROM gallery_tags WHERE namespace IN ('artist', 'group')")
+    abstract suspend fun allAuthorTags(): List<GalleryTag>
+
+    @Query("SELECT * FROM gallery_tags WHERE gid = :gid AND namespace IN ('artist', 'group')")
+    abstract suspend fun authorTagsFor(gid: Long): List<GalleryTag>
 }
 
-@Database(entities = [TagSync::class, GalleryTag::class], version = 1, exportSchema = true)
+@Dao
+abstract class GalleryAuthorDao {
+    @Query("SELECT * FROM gallery_authors")
+    abstract suspend fun all(): List<GalleryAuthor>
+
+    @Query("SELECT * FROM gallery_authors WHERE gid = :gid")
+    abstract suspend fun get(gid: Long): GalleryAuthor?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertAll(authors: List<GalleryAuthor>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsert(author: GalleryAuthor)
+}
+
+@Dao
+abstract class GalleryStatsDao {
+    @Query("SELECT * FROM gallery_stats")
+    abstract suspend fun all(): List<GalleryStats>
+
+    @Query("SELECT * FROM gallery_stats WHERE gid = :gid")
+    abstract suspend fun get(gid: Long): GalleryStats?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun put(stats: GalleryStats)
+
+    @Transaction
+    open suspend fun recordOpen(gid: Long, now: Long = System.currentTimeMillis()): Int {
+        val next = (get(gid)?.openCount ?: 0) + 1
+        put(GalleryStats(gid, next, now))
+        return next
+    }
+}
+
+@Database(entities = [TagSync::class, GalleryTag::class, GalleryAuthor::class, GalleryStats::class], version = 2, exportSchema = true)
 abstract class GalleryTagDatabase : RoomDatabase() {
     abstract fun tags(): GalleryTagDao
+    abstract fun authors(): GalleryAuthorDao
+    abstract fun stats(): GalleryStatsDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `gallery_authors` (`gid` INTEGER NOT NULL, `authorKey` TEXT NOT NULL, `artist` TEXT, `groupName` TEXT, `source` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`gid`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_gallery_authors_authorKey` ON `gallery_authors` (`authorKey`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `gallery_stats` (`gid` INTEGER NOT NULL, `openCount` INTEGER NOT NULL, `lastOpenedAt` INTEGER NOT NULL, PRIMARY KEY(`gid`))",
+                )
+            }
+        }
+
         @Volatile private var instance: GalleryTagDatabase? = null
         fun get(context: Context): GalleryTagDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, GalleryTagDatabase::class.java, "eh_tags.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, GalleryTagDatabase::class.java, "eh_tags.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+                .also { instance = it }
         }
     }
 }

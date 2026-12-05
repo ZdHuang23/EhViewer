@@ -20,7 +20,8 @@ data class AdRecord(
         .put("checked", JSONArray(checked.sorted())).put("manualComplete", manualComplete).toString()
 
     companion object {
-        fun tail(pages: Int): IntRange = (pages - 7).coerceAtLeast(0) until pages
+        const val DEFAULT_TAIL_PAGES = 10
+        fun tail(pages: Int, count: Int = DEFAULT_TAIL_PAGES): IntRange = (pages - count.coerceAtLeast(1)).coerceAtLeast(0) until pages
         fun decode(text: String): AdRecord {
             val obj = JSONObject(text)
             require(obj.getInt("version") == 1)

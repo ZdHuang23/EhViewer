@@ -167,9 +167,16 @@ object EhEngine {
         url: String,
         filter: Boolean,
     ) {
-        // Filter title and uploader
+        // Filter title, uploader, and global category exclusion
         if (filter) {
-            list.removeAll { !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it) }
+            val allowedCategory = Settings.searchCategory
+            val filterCategory = !url.contains("f_cats=") &&
+                allowedCategory != EhUtils.NONE &&
+                allowedCategory != EhUtils.ALL_CATEGORY
+            list.removeAll {
+                (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
+                    !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
+            }
         }
         var hasTags = false
         var hasPages = false

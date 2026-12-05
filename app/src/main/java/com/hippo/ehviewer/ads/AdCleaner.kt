@@ -20,6 +20,7 @@ object AdCleaner {
         detect: (UniFile) -> Boolean? = QrPageDetector::detect,
         delete: (Long, Int) -> Deletion = ::deleteImages,
         changed: (Long, Int) -> Unit = SpiderQueen::adChanged,
+        tailPages: Int = AdRecord.DEFAULT_TAIL_PAGES,
     ): Report = AdPages.scanLock(info.gid).withLock {
         store.load(info.gid, info.token, info.pages, dir)
         var removed = 0
@@ -37,7 +38,7 @@ object AdCleaner {
         }
         val manualComplete = store.get(info.gid).manualComplete
         if (!manualComplete) {
-            for (index in AdRecord.tail(info.pages)) {
+            for (index in AdRecord.tail(info.pages, tailPages)) {
                 currentCoroutineContext().ensureActive()
                 AdPages.lock(info.gid, index).withLock {
                     val record = store.get(info.gid)

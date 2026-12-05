@@ -111,6 +111,13 @@ class SearchLayout @JvmOverloads constructor(
         val normalView = mInflater!!.inflate(R.layout.search_normal, null)
         mNormalView = normalView
         mCategoryTable = normalView.findViewById(R.id.search_category_table)
+        val savedCategory = com.hippo.ehviewer.Settings.searchCategory
+        if (savedCategory != com.hippo.ehviewer.client.EhUtils.NONE) {
+            mCategoryTable!!.category = savedCategory
+        }
+        mCategoryTable!!.setOnCategoryChangeListener { category ->
+            com.hippo.ehviewer.Settings.searchCategory = category
+        }
         mNormalSearchMode = normalView.findViewById(R.id.normal_search_mode)
         mNormalSearchModeHelp = normalView.findViewById(R.id.normal_search_mode_help)
         mEnableAdvanceSwitch = normalView.findViewById(R.id.search_enable_advance)
@@ -230,7 +237,9 @@ class SearchLayout @JvmOverloads constructor(
                     }
                 }
                 urlBuilder.keyword = query
-                urlBuilder.category = mCategoryTable!!.category
+                val category = mCategoryTable!!.category
+                com.hippo.ehviewer.Settings.searchCategory = category
+                urlBuilder.category = category
                 if (mEnableAdvance) {
                     urlBuilder.advanceSearch = mTableAdvanceSearch!!.advanceSearch
                     urlBuilder.minRating = mTableAdvanceSearch!!.minRating

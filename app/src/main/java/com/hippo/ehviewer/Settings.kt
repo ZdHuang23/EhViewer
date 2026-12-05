@@ -147,6 +147,10 @@ object Settings {
     private const val DEFAULT_PRELOAD_IMAGE = 5
     const val KEY_DOWNLOAD_ORIGIN_IMAGE = "download_origin_image_"
     private const val DEFAULT_DOWNLOAD_ORIGIN_IMAGE = 0
+    const val KEY_AD_TAIL_PAGES = "ad_tail_pages"
+    const val DEFAULT_AD_TAIL_PAGES = com.hippo.ehviewer.ads.AdRecord.DEFAULT_TAIL_PAGES
+    const val KEY_SEARCH_CATEGORY = "search_category"
+    private const val DEFAULT_SEARCH_CATEGORY = com.hippo.ehviewer.client.EhUtils.ALL_CATEGORY
 
     /********************
      ****** Privacy and Security
@@ -587,6 +591,13 @@ object Settings {
 
     val preloadImage: Int
         get() = getIntFromStr(KEY_PRELOAD_IMAGE, DEFAULT_PRELOAD_IMAGE)
+
+    val adTailPages: Int
+        get() = getInt(KEY_AD_TAIL_PAGES, DEFAULT_AD_TAIL_PAGES).coerceAtLeast(1)
+
+    var searchCategory: Int
+        get() = getInt(KEY_SEARCH_CATEGORY, DEFAULT_SEARCH_CATEGORY)
+        set(value) = putInt(KEY_SEARCH_CATEGORY, value)
 
     fun getDownloadOriginImage(mode: Boolean): Boolean = when (getIntFromStr(KEY_DOWNLOAD_ORIGIN_IMAGE, DEFAULT_DOWNLOAD_ORIGIN_IMAGE)) {
         2 -> mode

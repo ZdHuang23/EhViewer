@@ -58,7 +58,8 @@ class AdCleanupWorker(context: Context, parameters: WorkerParameters) : Coroutin
                     state.forget(row.gid)
                     continue
                 }
-                val report = AdCleaner.scan(info)
+                val tailPages = prefs.getInt(com.hippo.ehviewer.Settings.KEY_AD_TAIL_PAGES, AdRecord.DEFAULT_TAIL_PAGES).coerceAtLeast(1)
+                val report = AdCleaner.scan(info, tailPages = tailPages)
                 removed += report.removed
                 incomplete += report.incomplete
                 if (report.incomplete == 0) state.forget(row.gid)

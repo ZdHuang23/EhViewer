@@ -251,8 +251,9 @@ data class ListUrlBuilder(
                 EhUrl.watchedUrl
             }
             val ub = UrlBuilder(url)
-            if (this.category != EhUtils.NONE) {
-                ub.addQuery("f_cats", category.inv() and EhUtils.ALL_CATEGORY)
+            val effectiveCategory = if (this.category != EhUtils.NONE) this.category else com.hippo.ehviewer.Settings.searchCategory
+            if (this.category != EhUtils.NONE || (effectiveCategory != EhUtils.NONE && effectiveCategory != EhUtils.ALL_CATEGORY)) {
+                ub.addQuery("f_cats", effectiveCategory.inv() and EhUtils.ALL_CATEGORY)
             }
             // Search key
             mKeyword?.run {

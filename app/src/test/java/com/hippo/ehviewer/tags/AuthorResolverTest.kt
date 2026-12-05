@@ -1,0 +1,77 @@
+package com.hippo.ehviewer.tags
+
+import com.hippo.ehviewer.dao.DownloadInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class AuthorResolverTest {
+    private val lookup = AuthorResolver.TagLookup { prefix, candidate ->
+        val norm = candidate.replace(" ", "").lowercase()
+        when (prefix) {
+            "a" -> when (norm) {
+                "mizuryukei", "水龍敬" -> "mizuryu kei"
+                "asagirigen" -> "asagiri gen"
+                else -> null
+            }
+            "g" -> when (norm) {
+                "circlesky" -> "circle sky"
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    @Test fun parsesGroupArtistAndIgnoresEventPrefixes() {
+        val p1 = AuthorResolver.parseTitle("(C97) [Circle Sky (Mizuryu Kei)] Sample Title")
+        assertEquals("Circle Sky", p1.group)
+        assertEquals("Mizuryu Kei", p1.artist)
+
+        val p2 = AuthorResolver.parseTitle("(COMIC1☆16) (同人誌) [水龍敬] Another Title")
+        assertNull(p2.group)
+        assertEquals("水龍敬", p2.artist)
+    }
+
+    @Test fun resolvesTagsFirstThenTitleWithOfficialTagNormalization() {
+        val byTag = AuthorResolver.resolve(
+            artistTags = listOf("asagiri gen"),
+            groupTags = listOf("some group"),
+            title = "[Other Group (Other Artist)] Title",
+            titleJpn = null,
+            lookup = lookup,
+        )
+        assertEquals("asagiri gen", byTag.authorKey)
+        assertEquals("tag", byTag.source)
+
+        val byTitleGroupArtist = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "(C97) [CircleSky(水龍敬)] Title",
+            titleJpn = null,
+            lookup = lookup,
+        )
+        assertEquals("mizuryu kei", byTitleGroupArtist.authorKey)
+        assertEquals("circle sky", byTitleGroupArtist.groupName)
+        assertEquals("title", byTitleGroupArtist.source)
+
+        val byTitleSingleGroup = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "[Circle Sky] Title",
+            titleJpn = null,
+            lookup = lookup,
+        )
+        assertEquals("circle sky", byTitleSingleGroup.authorKey)
+        assertEquals("circle sky", byTitleSingleGroup.groupName)
+    }
+
+    @Test fun coverSelectionPrefersHighestRatingThenFirstWhenUnrated() {
+        val unrated1 = DownloadInfo().apply { gid = 1; rating = -1f }
+        val unrated2 = DownloadInfo().apply { gid = 2; rating = -1f }
+        val ratedHigh = DownloadInfo().apply { gid = 3; rating = 4.8f }
+        val ratedLow = DownloadInfo().apply { gid = 4; rating = 3.2f }
+
+        assertEquals(3L, AuthorIndex.selectCover(listOf(unrated1, ratedLow, ratedHigh)).gid)
+        assertEquals(1L, AuthorIndex.selectCover(listOf(unrated1, unrated2)).gid)
+    }
+}

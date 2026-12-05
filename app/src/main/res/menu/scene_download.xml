@@ -19,6 +19,11 @@
 
     <item android:id="@+id/action_tag_filter" android:title="@string/tag_filter" app:showAsAction="never" />
     <item
+        android:id="@+id/action_author_view"
+        android:checkable="true"
+        android:title="@string/download_author_view"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_filter"
         android:icon="@drawable/v_filter_dark_x24"
         android:title="@string/download_filter"

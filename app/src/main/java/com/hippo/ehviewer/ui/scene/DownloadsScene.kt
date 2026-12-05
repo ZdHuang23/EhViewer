@@ -109,6 +109,11 @@ class DownloadsScene :
     private var mSort = Settings.defaultSortingMethod
     private var tagMatches: Set<Long>? = null
     private var tagFilterJob: kotlinx.coroutines.Job? = null
+    private var authorSyncJob: kotlinx.coroutines.Job? = null
+    private var authorViewMode = false
+    private var selectedAuthor: String? = null
+    private var selectedAuthorTitle: String? = null
+    private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
     private var mType = -1
     private var mInitPosition = -1
 
@@ -201,6 +206,9 @@ class DownloadsScene :
         }
 
         tagMatches?.let { ids -> mList = mList!!.filter { it.gid in ids }.toMutableList() }
+        if (authorViewMode && selectedAuthor != null) {
+            mList = mList!!.filter { com.hippo.ehviewer.tags.AuthorIndex.authorKey(it) == selectedAuthor }.toMutableList()
+        }
         if (mSort == 10) {
             mList = ArrayList(mList!!.shuffled())
         } else {
@@ -212,8 +220,8 @@ class DownloadsScene :
                     1 -> o1.time.compareTo(o2.time)
                     2 -> title1.compareTo(title2, true)
                     3 -> title2.compareTo(title1, true)
-                    4 -> getAuthor(title1).compareTo(getAuthor(title2), true)
-                    5 -> getAuthor(title2).compareTo(getAuthor(title1), true)
+                    4 -> compareAuthor(o1, o2, title1, title2, descending = false)
+                    5 -> compareAuthor(o1, o2, title1, title2, descending = true)
                     6 -> getName(title1).compareTo(getName(title2), true)
                     7 -> getName(title2).compareTo(getName(title1), true)
                     8 -> o1.category.compareTo(o2.category)
@@ -221,6 +229,15 @@ class DownloadsScene :
                     else -> 0
                 }
             }
+        }
+        authorFolders = if (authorViewMode && selectedAuthor == null) {
+            com.hippo.ehviewer.tags.AuthorIndex.groupFolders(
+                mList!!,
+                getString(R.string.download_author_unknown),
+                sortDescending = mSort == 5,
+            )
+        } else {
+            emptyList()
         }
 
         mAdapter?.notifyDataSetChanged()
@@ -230,11 +247,13 @@ class DownloadsScene :
     }
 
     private fun updateTitle() {
+        val labelTitle = mLabel ?: getString(R.string.download_all)
         setTitle(
-            getString(
-                R.string.scene_download_title,
-                if (mLabel != null) mLabel else getString(R.string.download_all),
-            ),
+            when {
+                authorViewMode && selectedAuthor != null -> "${selectedAuthorTitle ?: getString(R.string.download_author_unknown)} ($labelTitle)"
+                authorViewMode -> "${getString(R.string.download_author_view)} ($labelTitle)"
+                else -> getString(R.string.scene_download_title, labelTitle)
+            },
         )
     }
 
@@ -319,8 +338,28 @@ class DownloadsScene :
         setNavigationIcon(R.drawable.ic_baseline_menu_24)
     }
 
+    override fun onResume() {
+        super.onResume()
+        syncAuthorIndex()
+    }
+
+    private fun syncAuthorIndex() {
+        val ctx = context?.applicationContext ?: return
+        authorSyncJob?.cancel()
+        authorSyncJob = lifecycleScope.launchUI {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.hippo.ehviewer.tags.AuthorIndex.sync(ctx, DownloadManager.allDownloadInfoList)
+            }
+            if (isAdded) {
+                updateForLabel()
+                updateView()
+            }
+        }
+    }
+
     override fun onDestroyView() {
         tagFilterJob?.cancel()
+        authorSyncJob?.cancel()
         super.onDestroyView()
         if (null != mRecyclerView) {
             mRecyclerView!!.stopScroll()
@@ -349,6 +388,15 @@ class DownloadsScene :
             return false
         }
         when (item.itemId) {
+            R.id.action_author_view -> {
+                authorViewMode = !authorViewMode
+                selectedAuthor = null
+                selectedAuthorTitle = null
+                item.isChecked = authorViewMode
+                updateForLabel()
+                updateView()
+                return true
+            }
             R.id.action_tag_filter -> {
                 com.hippo.ehviewer.tags.LocalTagFilterDialog(requireContext()) { query, unknown ->
                     tagFilterJob?.cancel()
@@ -479,7 +527,12 @@ class DownloadsScene :
     }
 
     fun updateView() {
-        if (mList.isNullOrEmpty()) {
+        val empty = if (authorViewMode && selectedAuthor == null) {
+            authorFolders.isEmpty()
+        } else {
+            mList.isNullOrEmpty()
+        }
+        if (empty) {
             mViewTransition?.showView(1)
         } else {
             mViewTransition?.showView(0)
@@ -555,6 +608,11 @@ class DownloadsScene :
     override fun onBackPressed() {
         if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice) {
             mRecyclerView!!.outOfCustomChoiceMode()
+        } else if (authorViewMode && selectedAuthor != null) {
+            selectedAuthor = null
+            selectedAuthorTitle = null
+            updateForLabel()
+            updateView()
         } else {
             super.onBackPressed()
         }
@@ -1081,7 +1139,9 @@ class DownloadsScene :
             mListThumbWidth = mListThumbHeight * 2 / 3
         }
 
-        override fun getItemId(position: Int): Long = if (mList == null || position < 0 || position >= mList!!.size) {
+        override fun getItemId(position: Int): Long = if (authorViewMode && selectedAuthor == null) {
+            if (position in authorFolders.indices) authorFolders[position].authorKey.hashCode().toLong() else 0L
+        } else if (mList == null || position < 0 || position >= mList!!.size) {
             0
         } else {
             mList!![position].gid
@@ -1097,6 +1157,37 @@ class DownloadsScene :
         }
 
         override fun onBindViewHolder(holder: DownloadHolder, position: Int) {
+            if (authorViewMode && selectedAuthor == null) {
+                val idx = holder.bindingAdapterPosition
+                if (idx !in authorFolders.indices) return
+                val folder = authorFolders[idx]
+                val cover = folder.cover
+                cover.thumb?.let {
+                    holder.thumb.load(
+                        getThumbKey(cover.gid),
+                        encodeMagicRequest(cover),
+                        hardware = false,
+                    )
+                }
+                holder.title.text = folder.displayName
+                holder.uploader.text = getString(R.string.download_author_folder_summary, folder.galleries.size, folder.totalOpens)
+                holder.rating.rating = cover.rating
+                holder.category.text = getString(R.string.download_author_badge)
+                holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                bindState(holder, cover, EhUtils.getSuitableTitle(cover))
+                ViewCompat.setTransitionName(
+                    holder.thumb,
+                    TransitionNameFactory.getThumbTransitionName(cover.gid),
+                )
+                holder.itemView.setOnClickListener {
+                    selectedAuthor = folder.authorKey
+                    selectedAuthorTitle = folder.displayName
+                    updateForLabel()
+                    updateView()
+                }
+                holder.itemView.setOnLongClickListener(null)
+                return
+            }
             if (mList == null) {
                 return
             }
@@ -1156,14 +1247,20 @@ class DownloadsScene :
             position: Int,
             payloads: MutableList<Any>,
         ) {
-            if (payloads.any { it == PAYLOAD_STATE }) {
-                mList?.let { bindForState(holder, it[position]) }
+            if (payloads.any { it == PAYLOAD_STATE } && !(authorViewMode && selectedAuthor == null)) {
+                mList?.let { if (position in it.indices) bindForState(holder, it[position]) }
             } else {
                 super.onBindViewHolder(holder, position, payloads)
             }
         }
 
-        override fun getItemCount(): Int = if (mList == null) 0 else mList!!.size
+        override fun getItemCount(): Int = if (authorViewMode && selectedAuthor == null) {
+            authorFolders.size
+        } else if (mList == null) {
+            0
+        } else {
+            mList!!.size
+        }
     }
 
     private inner class DownloadChoiceListener : CustomChoiceListener {
@@ -1342,15 +1439,22 @@ class DownloadsScene :
         const val KEY_GID = "gid"
         const val KEY_ACTION = "action"
         const val ACTION_CLEAR_DOWNLOAD_SERVICE = "clear_download_service"
-        private val PATTERN_AUTHOR = Regex("^(?:\\([^\\[\\]()]+\\))?\\s*\\[([^\\[\\]]+)]")
         private val PATTERN_NAME = Regex("^(?:\\([^\\[\\]()]+\\))?\\s*(?:\\[[^\\[\\]]+])?\\s*(.+)")
         private const val KEY_LABEL = "label"
         private const val LABEL_OFFSET = 2
         private const val PAYLOAD_STATE = 0
 
-        private fun getAuthor(title: String): String {
-            val matcher = PATTERN_AUTHOR.find(title) ?: return ""
-            return matcher.groupValues[1].trim { it <= ' ' }
+        private fun compareAuthor(o1: DownloadInfo, o2: DownloadInfo, title1: String, title2: String, descending: Boolean): Int {
+            val a1 = com.hippo.ehviewer.tags.AuthorIndex.authorKey(o1)
+            val a2 = com.hippo.ehviewer.tags.AuthorIndex.authorKey(o2)
+            val cmp = when {
+                a1.isEmpty() && a2.isEmpty() -> 0
+                a1.isEmpty() -> 1
+                a2.isEmpty() -> -1
+                descending -> a2.compareTo(a1, true)
+                else -> a1.compareTo(a2, true)
+            }
+            return if (cmp != 0) cmp else title1.compareTo(title2, true)
         }
 
         private fun getName(title: String): String {

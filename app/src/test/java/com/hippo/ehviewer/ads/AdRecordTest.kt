@@ -18,7 +18,8 @@ class AdRecordTest {
     }
 
     @Test fun tailNeverIncludesEarlierPagesOrNegativeIndices() {
-        assertEquals((13..19).toList(), AdRecord.tail(20).toList())
+        assertEquals((10..19).toList(), AdRecord.tail(20).toList())
+        assertEquals((17..19).toList(), AdRecord.tail(20, 3).toList())
         assertEquals((0..3).toList(), AdRecord.tail(4).toList())
     }
 
