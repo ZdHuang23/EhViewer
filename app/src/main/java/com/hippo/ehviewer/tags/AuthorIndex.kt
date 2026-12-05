@@ -7,14 +7,24 @@ import com.hippo.ehviewer.client.EhTagDatabase
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.DownloadInfo
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ln
 
 object AuthorIndex {
+    const val SORT_AUTHOR_ASC = 0
+    const val SORT_AUTHOR_DESC = 1
+    const val SORT_OPEN_FREQ_DESC = 2
+    const val SORT_COUNT_DESC = 3
+    const val SORT_WEIGHTED_DESC = 4
+    const val SORT_RECENT_DESC = 5
+
     data class AuthorFolder(
         val authorKey: String,
         val displayName: String,
         val galleries: List<DownloadInfo>,
         val cover: DownloadInfo,
         val totalOpens: Int,
+        val weightedScore: Double,
+        val latestTime: Long,
     )
 
     private val authors = ConcurrentHashMap<Long, GalleryAuthor>()
@@ -26,16 +36,20 @@ object AuthorIndex {
         return AuthorResolver.resolve(emptyList(), emptyList(), info.title, info.titleJpn, lookup).authorKey
     }
 
-    fun displayName(authorKey: String, fallbackUnknown: String): String {
+    fun displayName(authorKey: String, galleries: List<DownloadInfo>, fallbackUnknown: String): String {
         if (authorKey.isBlank()) return fallbackUnknown
+        val cased = galleries.asSequence()
+            .mapNotNull { authors[it.gid]?.let { row -> row.artist ?: row.groupName } }
+            .maxByOrNull { name -> name.count { it.isUpperCase() } }
+            ?: authorKey
         if (Settings.showTagTranslations && EhTagDatabase.isInitialized()) {
             val trans = EhTagDatabase.getTranslation("a", authorKey)
                 ?: EhTagDatabase.getTranslation("g", authorKey)
             if (!trans.isNullOrBlank() && !trans.equals(authorKey, ignoreCase = true)) {
-                return "$trans ($authorKey)"
+                return "$trans ($cased)"
             }
         }
-        return authorKey
+        return cased
     }
 
     fun openCount(gid: Long): Int = openCounts[gid] ?: 0
@@ -96,29 +110,36 @@ object AuthorIndex {
         )
     }
 
+    fun weightedScore(galleries: List<DownloadInfo>): Double {
+        val rated = galleries.filter { it.rating >= 0f }
+        val avgRating = if (rated.isNotEmpty()) rated.sumOf { it.rating.toDouble() } / rated.size else 0.0
+        val totalOpens = galleries.sumOf { openCount(it.gid) }
+        return avgRating * ln(1.0 + galleries.size) + ln(1.0 + totalOpens) * 1.5
+    }
+
     fun groupFolders(
         galleries: List<DownloadInfo>,
         unknownLabel: String,
-        sortMode: Int = 4,
+        sortMode: Int = SORT_AUTHOR_ASC,
     ): List<AuthorFolder> {
         val grouped = galleries.groupBy { authorKey(it) }
         val folders = grouped.map { (key, list) ->
             val cover = selectCover(list)
             val totalOpens = list.sumOf { openCount(it.gid) }
-            AuthorFolder(key, displayName(key, unknownLabel), list, cover, totalOpens)
+            val score = weightedScore(list)
+            val latest = list.maxOfOrNull { it.time } ?: 0L
+            AuthorFolder(key, displayName(key, list, unknownLabel), list, cover, totalOpens, score, latest)
         }
         return folders.sortedWith { a, b ->
-            when (sortMode) {
-                11 -> {
-                    val c = b.totalOpens.compareTo(a.totalOpens)
-                    if (c != 0) c else compareAuthorFolder(a, b, descending = false)
-                }
-                12 -> {
-                    val c = a.totalOpens.compareTo(b.totalOpens)
-                    if (c != 0) c else compareAuthorFolder(a, b, descending = false)
-                }
-                else -> compareAuthorFolder(a, b, descending = sortMode == 5)
+            val cmp = when (sortMode) {
+                SORT_AUTHOR_DESC -> compareAuthorFolder(a, b, descending = true)
+                SORT_OPEN_FREQ_DESC -> b.totalOpens.compareTo(a.totalOpens)
+                SORT_COUNT_DESC -> b.galleries.size.compareTo(a.galleries.size)
+                SORT_WEIGHTED_DESC -> b.weightedScore.compareTo(a.weightedScore)
+                SORT_RECENT_DESC -> b.latestTime.compareTo(a.latestTime)
+                else -> compareAuthorFolder(a, b, descending = false)
             }
+            if (cmp != 0) cmp else compareAuthorFolder(a, b, descending = false)
         }
     }
 

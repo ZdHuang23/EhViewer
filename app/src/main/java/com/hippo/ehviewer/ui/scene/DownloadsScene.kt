@@ -109,6 +109,7 @@ class DownloadsScene :
     private var mLabelItemTouchHelper: ItemTouchHelper? = null
     private var mKeyword: String? = null
     private var mSort = Settings.defaultSortingMethod
+    private var authorSort = Settings.authorViewSort
     private var tagMatches: Set<Long>? = null
     private var tagFilterJob: kotlinx.coroutines.Job? = null
     private var authorSyncJob: kotlinx.coroutines.Job? = null
@@ -239,7 +240,7 @@ class DownloadsScene :
             com.hippo.ehviewer.tags.AuthorIndex.groupFolders(
                 mList!!,
                 getString(R.string.download_author_unknown),
-                sortMode = mSort,
+                sortMode = authorSort,
             )
         } else {
             emptyList()
@@ -508,18 +509,33 @@ class DownloadsScene :
                 return true
             }
             R.id.action_sort -> {
-                AlertDialog.Builder(requireActivity())
-                    .setSingleChoiceItems(
-                        R.array.download_sort,
-                        mSort,
-                    ) { dialog: DialogInterface, which: Int ->
-                        mSort = which
-                        Settings.putDefaultSortingMethod(which)
-                        dialog.dismiss()
-                        updateForLabel()
-                        updateView()
-                    }
-                    .show()
+                if (authorViewMode && selectedAuthor == null) {
+                    AlertDialog.Builder(requireActivity())
+                        .setSingleChoiceItems(
+                            R.array.author_view_sort,
+                            authorSort,
+                        ) { dialog: DialogInterface, which: Int ->
+                            authorSort = which
+                            Settings.authorViewSort = which
+                            dialog.dismiss()
+                            updateForLabel()
+                            updateView()
+                        }
+                        .show()
+                } else {
+                    AlertDialog.Builder(requireActivity())
+                        .setSingleChoiceItems(
+                            R.array.download_sort,
+                            mSort,
+                        ) { dialog: DialogInterface, which: Int ->
+                            mSort = which
+                            Settings.putDefaultSortingMethod(which)
+                            dialog.dismiss()
+                            updateForLabel()
+                            updateView()
+                        }
+                        .show()
+                }
                 return true
             }
             else -> return false
@@ -1120,7 +1136,16 @@ class DownloadsScene :
             val index = recyclerView.getChildAdapterPosition(itemView)
             if (authorViewMode && selectedAuthor == null) {
                 if (thumb === v && index in authorFolders.indices) {
-                    openAuthorFolder(authorFolders[index])
+                    val cover = authorFolders[index].cover
+                    val args = Bundle()
+                    args.putString(
+                        GalleryDetailScene.KEY_ACTION,
+                        GalleryDetailScene.ACTION_GALLERY_INFO,
+                    )
+                    args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, cover)
+                    val announcer = Announcer(GalleryDetailScene::class.java).setArgs(args)
+                    announcer.setTranHelper(EnterGalleryDetailTransaction(thumb))
+                    startScene(announcer)
                 }
                 return
             }

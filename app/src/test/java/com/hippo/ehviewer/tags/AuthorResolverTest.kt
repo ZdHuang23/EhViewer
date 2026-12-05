@@ -12,6 +12,7 @@ class AuthorResolverTest {
             "a" -> when (norm) {
                 "mizuryukei", "水龍敬" -> "mizuryu kei"
                 "asagirigen" -> "asagiri gen"
+                "毎日エンゼル", "mainichiangel" -> "mainichi angel"
                 else -> null
             }
             "g" -> when (norm) {
@@ -32,27 +33,50 @@ class AuthorResolverTest {
         assertEquals("水龍敬", p2.artist)
     }
 
-    @Test fun resolvesTagsFirstThenTitleWithOfficialTagNormalization() {
+    @Test fun resolvesTagsFirstThenSkipsDecoyBracketsAndPreservesCase() {
         val byTag = AuthorResolver.resolve(
-            artistTags = listOf("asagiri gen"),
-            groupTags = listOf("some group"),
-            title = "[Other Group (Other Artist)] Title",
+            artistTags = listOf("mizuryu kei"),
+            groupTags = listOf("circle sky"),
+            title = "[Circle Sky (Mizuryu Kei)] Title",
             titleJpn = null,
             lookup = lookup,
         )
-        assertEquals("asagiri gen", byTag.authorKey)
+        assertEquals("mizuryu kei", byTag.authorKey)
+        assertEquals("Mizuryu Kei", byTag.artist)
         assertEquals("tag", byTag.source)
 
         val byTitleGroupArtist = AuthorResolver.resolve(
             artistTags = emptyList(),
             groupTags = emptyList(),
-            title = "(C97) [CircleSky(水龍敬)] Title",
+            title = "(C97) [CircleSky(Mizuryu Kei)] Title",
             titleJpn = null,
             lookup = lookup,
         )
         assertEquals("mizuryu kei", byTitleGroupArtist.authorKey)
+        assertEquals("Mizuryu Kei", byTitleGroupArtist.artist)
         assertEquals("circle sky", byTitleGroupArtist.groupName)
         assertEquals("title", byTitleGroupArtist.source)
+
+        val decoyBracket = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "[禁漫漢化組](C106)[毎日エンゼル] Sample",
+            titleJpn = null,
+            lookup = lookup,
+        )
+        assertEquals("mainichi angel", decoyBracket.authorKey)
+        assertEquals("毎日エンゼル", decoyBracket.artist)
+        assertEquals("title", decoyBracket.source)
+
+        val unmatched = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "[未知漢化組] Unmatched Gallery",
+            titleJpn = null,
+            lookup = lookup,
+        )
+        assertEquals("", unmatched.authorKey)
+        assertEquals("none", unmatched.source)
 
         val byTitleSingleGroup = AuthorResolver.resolve(
             artistTags = emptyList(),
@@ -62,7 +86,7 @@ class AuthorResolverTest {
             lookup = lookup,
         )
         assertEquals("circle sky", byTitleSingleGroup.authorKey)
-        assertEquals("circle sky", byTitleSingleGroup.groupName)
+        assertEquals("Circle Sky", byTitleSingleGroup.groupName)
     }
 
     @Test fun coverSelectionPrefersHighestRatingThenFirstWhenUnrated() {

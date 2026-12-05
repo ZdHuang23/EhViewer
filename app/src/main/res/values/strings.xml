@@ -761,4 +761,8 @@
     <string name="download_author_badge">Author</string>
     <string name="download_sort_open_count_desc">Open frequency descending</string>
     <string name="download_sort_open_count_asc">Open frequency ascending</string>
+    <string name="author_sort_open_freq_desc">Open frequency</string>
+    <string name="author_sort_count_desc">Gallery count</string>
+    <string name="author_sort_weighted_desc">Weighted score</string>
+    <string name="author_sort_recent_desc">Recently updated</string>
 </resources>

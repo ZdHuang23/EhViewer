@@ -279,6 +279,15 @@
         <item>@string/download_sort_open_count_asc</item>
     </string-array>
 
+    <string-array name="author_view_sort">
+        <item>@string/download_sort_author_asc</item>
+        <item>@string/download_sort_author_desc</item>
+        <item>@string/author_sort_open_freq_desc</item>
+        <item>@string/author_sort_count_desc</item>
+        <item>@string/author_sort_weighted_desc</item>
+        <item>@string/author_sort_recent_desc</item>
+    </string-array>
+
     <string-array name="read_theme_entries">
         <item>@string/settings_read_theme_follow_app</item>
         <item>@string/settings_read_theme_dark</item>

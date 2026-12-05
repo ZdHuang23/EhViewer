@@ -14,23 +14,25 @@ object AuthorResolver {
         fun findCanonical(prefix: String, candidate: String): String?
     }
 
-    private val LEADING_PAREN_PREFIX = Regex("^(?:\\([^()]*\\)\\s*)+")
-    private val FIRST_BRACKET = Regex("^\\[([^\\[\\]]+)]")
+    private val BRACKET_BLOCK = Regex("\\[([^\\[\\]]+)]")
     private val GROUP_ARTIST_PAREN = Regex("^(.+?)\\(([^()]+)\\)\\s*$")
 
-    fun parseTitle(title: String?): ParsedTitle {
-        if (title.isNullOrBlank()) return ParsedTitle(null, null)
-        val trimmed = title.trim().replaceFirst(LEADING_PAREN_PREFIX, "").trimStart()
-        val bracket = FIRST_BRACKET.find(trimmed)?.groupValues?.get(1)?.trim() ?: return ParsedTitle(null, null)
-        if (bracket.isEmpty()) return ParsedTitle(null, null)
-        val groupArtist = GROUP_ARTIST_PAREN.find(bracket)
-        return if (groupArtist != null) {
-            val group = groupArtist.groupValues[1].trim().takeIf { it.isNotEmpty() }
-            val artist = groupArtist.groupValues[2].trim().takeIf { it.isNotEmpty() }
-            ParsedTitle(group, artist)
-        } else {
-            ParsedTitle(null, bracket)
-        }
+    fun parseTitle(title: String?): ParsedTitle = parseAllBrackets(title).firstOrNull() ?: ParsedTitle(null, null)
+
+    fun parseAllBrackets(title: String?): List<ParsedTitle> {
+        if (title.isNullOrBlank()) return emptyList()
+        return BRACKET_BLOCK.findAll(title).mapNotNull { match ->
+            val bracket = match.groupValues[1].trim()
+            if (bracket.isEmpty()) return@mapNotNull null
+            val groupArtist = GROUP_ARTIST_PAREN.find(bracket)
+            if (groupArtist != null) {
+                val group = groupArtist.groupValues[1].trim().takeIf { it.isNotEmpty() }
+                val artist = groupArtist.groupValues[2].trim().takeIf { it.isNotEmpty() }
+                if (group == null && artist == null) null else ParsedTitle(group, artist)
+            } else {
+                ParsedTitle(null, bracket)
+            }
+        }.toList()
     }
 
     fun resolve(
@@ -40,47 +42,78 @@ object AuthorResolver {
         titleJpn: String?,
         lookup: TagLookup = TagLookup { _, _ -> null },
     ): ResolvedAuthor {
-        val tagArtist = artistTags.firstOrNull { it.isNotBlank() }?.trim()?.lowercase()
-        val tagGroup = groupTags.firstOrNull { it.isNotBlank() }?.trim()?.lowercase()
-        if (tagArtist != null) {
-            val key = tagArtist
-            return ResolvedAuthor(key, tagArtist, tagGroup, "tag")
+        val rawTagArtist = artistTags.firstOrNull { it.isNotBlank() }?.trim()
+        val rawTagGroup = groupTags.firstOrNull { it.isNotBlank() }?.trim()
+        if (rawTagArtist != null) {
+            val key = rawTagArtist.lowercase()
+            val displayArtist = findCasedMatch(key, title, titleJpn) ?: rawTagArtist
+            return ResolvedAuthor(key, displayArtist, rawTagGroup, "tag")
         }
-        if (tagGroup != null) {
-            val fromTitle = parseFirstTitle(title, titleJpn)
-            val titleArtist = if (fromTitle.group != null && fromTitle.artist != null) {
-                lookup.findCanonical("a", fromTitle.artist) ?: fromTitle.artist.lowercase()
-            } else {
-                null
+        if (rawTagGroup != null) {
+            val groupKey = rawTagGroup.lowercase()
+            val titleArtist = resolveFromBrackets(title, lookup, artistOnly = true)
+                ?: resolveFromBrackets(titleJpn, lookup, artistOnly = true)
+            if (titleArtist != null) {
+                return ResolvedAuthor(titleArtist.authorKey, titleArtist.artist, rawTagGroup, "tag")
             }
-            return ResolvedAuthor(titleArtist ?: tagGroup, titleArtist, tagGroup, "tag")
+            val displayGroup = findCasedMatch(groupKey, title, titleJpn) ?: rawTagGroup
+            return ResolvedAuthor(groupKey, null, displayGroup, "tag")
         }
 
-        val parsed = parseFirstTitle(title, titleJpn)
-        if (parsed.group != null && parsed.artist != null) {
-            val artist = lookup.findCanonical("a", parsed.artist) ?: parsed.artist.lowercase()
-            val group = lookup.findCanonical("g", parsed.group) ?: parsed.group.lowercase()
-            return ResolvedAuthor(artist, artist, group, "title")
-        }
-        val single = parsed.artist
-        if (!single.isNullOrBlank()) {
-            val artistMatch = lookup.findCanonical("a", single)
-            if (artistMatch != null) {
-                return ResolvedAuthor(artistMatch, artistMatch, null, "title")
-            }
-            val groupMatch = lookup.findCanonical("g", single)
-            if (groupMatch != null) {
-                return ResolvedAuthor(groupMatch, null, groupMatch, "title")
-            }
-            val normalized = single.lowercase()
-            return ResolvedAuthor(normalized, normalized, null, "title")
-        }
-        return ResolvedAuthor("", null, null, "none")
+        return resolveFromBrackets(title, lookup, artistOnly = false)
+            ?: resolveFromBrackets(titleJpn, lookup, artistOnly = false)
+            ?: ResolvedAuthor("", null, null, "none")
     }
 
-    private fun parseFirstTitle(title: String?, titleJpn: String?): ParsedTitle {
-        val primary = parseTitle(title)
-        if (primary.group != null || primary.artist != null) return primary
-        return parseTitle(titleJpn)
+    private fun resolveFromBrackets(
+        title: String?,
+        lookup: TagLookup,
+        artistOnly: Boolean,
+    ): ResolvedAuthor? {
+        var firstGroupFallback: ResolvedAuthor? = null
+        for (parsed in parseAllBrackets(title)) {
+            if (parsed.group != null && parsed.artist != null) {
+                val canonicalArtist = lookup.findCanonical("a", parsed.artist)
+                if (canonicalArtist != null) {
+                    val canonicalGroup = lookup.findCanonical("g", parsed.group)
+                    return ResolvedAuthor(canonicalArtist, parsed.artist, canonicalGroup ?: parsed.group, "title")
+                }
+                if (!artistOnly && firstGroupFallback == null) {
+                    val canonicalGroup = lookup.findCanonical("g", parsed.group)
+                    if (canonicalGroup != null) {
+                        firstGroupFallback = ResolvedAuthor(canonicalGroup, null, parsed.group, "title")
+                    }
+                }
+            } else if (!parsed.artist.isNullOrBlank()) {
+                val canonicalArtist = lookup.findCanonical("a", parsed.artist)
+                if (canonicalArtist != null) {
+                    return ResolvedAuthor(canonicalArtist, parsed.artist, null, "title")
+                }
+                if (!artistOnly && firstGroupFallback == null) {
+                    val canonicalGroup = lookup.findCanonical("g", parsed.artist)
+                    if (canonicalGroup != null) {
+                        firstGroupFallback = ResolvedAuthor(canonicalGroup, null, parsed.artist, "title")
+                    }
+                }
+            }
+        }
+        return firstGroupFallback
+    }
+
+    private fun findCasedMatch(key: String, title: String?, titleJpn: String?): String? {
+        val normKey = key.replace(" ", "").lowercase()
+        for (t in listOf(title, titleJpn)) {
+            for (parsed in parseAllBrackets(t)) {
+                val a = parsed.artist
+                if (a != null && a.replace(" ", "").equals(normKey, ignoreCase = true)) {
+                    return a
+                }
+                val g = parsed.group
+                if (g != null && g.replace(" ", "").equals(normKey, ignoreCase = true)) {
+                    return g
+                }
+            }
+        }
+        return null
     }
 }

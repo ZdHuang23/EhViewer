@@ -151,6 +151,8 @@ object Settings {
     const val DEFAULT_AD_TAIL_PAGES = com.hippo.ehviewer.ads.AdRecord.DEFAULT_TAIL_PAGES
     const val KEY_SEARCH_CATEGORY = "search_category"
     private const val DEFAULT_SEARCH_CATEGORY = com.hippo.ehviewer.client.EhUtils.ALL_CATEGORY
+    const val KEY_AUTHOR_VIEW_SORT = "author_view_sort"
+    private const val DEFAULT_AUTHOR_VIEW_SORT = 0
 
     /********************
      ****** Privacy and Security
@@ -598,6 +600,10 @@ object Settings {
     var searchCategory: Int
         get() = getInt(KEY_SEARCH_CATEGORY, DEFAULT_SEARCH_CATEGORY)
         set(value) = putInt(KEY_SEARCH_CATEGORY, value)
+
+    var authorViewSort: Int
+        get() = getInt(KEY_AUTHOR_VIEW_SORT, DEFAULT_AUTHOR_VIEW_SORT)
+        set(value) = putInt(KEY_AUTHOR_VIEW_SORT, value)
 
     fun getDownloadOriginImage(mode: Boolean): Boolean = when (getIntFromStr(KEY_DOWNLOAD_ORIGIN_IMAGE, DEFAULT_DOWNLOAD_ORIGIN_IMAGE)) {
         2 -> mode
