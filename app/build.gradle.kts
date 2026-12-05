@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 val isRelease: Boolean
     get() = gradle.startParameter.taskNames.any { it.contains("Release") }
-val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
+val supportedAbis = arrayOf("arm64-v8a")
 
 plugins {
     alias(libs.plugins.android.application)
@@ -34,9 +34,9 @@ android {
             reset()
             if (isRelease) {
                 include(*supportedAbis)
-                isUniversalApk = true
+                isUniversalApk = false
             } else {
-                include("arm64-v8a", "x86_64")
+                include(*supportedAbis)
             }
         }
     }
