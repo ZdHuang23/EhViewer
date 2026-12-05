@@ -758,6 +758,8 @@
     <string name="download_author_view">Author view</string>
     <string name="download_author_unknown">Unknown author</string>
     <string name="download_author_folder_summary">%1$d galleries · %2$d opens</string>
+    <string name="download_uploader_opens">%1$s | %2$d opens</string>
+    <string name="download_opens_only">%1$d opens</string>
     <string name="download_author_badge">Author</string>
     <string name="download_sort_open_count_desc">Open frequency descending</string>
     <string name="download_sort_open_count_asc">Open frequency ascending</string>

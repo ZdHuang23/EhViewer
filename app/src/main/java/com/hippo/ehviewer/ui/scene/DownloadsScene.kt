@@ -1259,7 +1259,13 @@ class DownloadsScene :
                 )
             }
             holder.title.text = EhUtils.getSuitableTitle(info)
-            holder.uploader.text = info.uploader
+            val opens = com.hippo.ehviewer.tags.AuthorIndex.openCount(info.gid)
+            val uploader = info.uploader
+            holder.uploader.text = if (uploader.isNullOrBlank()) {
+                getString(R.string.download_opens_only, opens)
+            } else {
+                getString(R.string.download_uploader_opens, uploader, opens)
+            }
             holder.rating.rating = info.rating
             val category = holder.category
             val newCategoryText = EhUtils.getCategory(info.category)

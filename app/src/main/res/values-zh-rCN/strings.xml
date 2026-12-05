@@ -688,6 +688,8 @@
     <string name="download_author_view">作者视图</string>
     <string name="download_author_unknown">未知作者</string>
     <string name="download_author_folder_summary">%1$d 本 · 打开 %2$d 次</string>
+    <string name="download_uploader_opens">%1$s | 打开 %2$d 次</string>
+    <string name="download_opens_only">打开 %1$d 次</string>
     <string name="download_author_badge">作者</string>
     <string name="download_sort_open_count_desc">按打开频率降序</string>
     <string name="download_sort_open_count_asc">按打开频率升序</string>
