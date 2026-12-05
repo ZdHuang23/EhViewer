@@ -96,7 +96,11 @@ object AuthorIndex {
         )
     }
 
-    fun groupFolders(galleries: List<DownloadInfo>, unknownLabel: String, sortDescending: Boolean = false): List<AuthorFolder> {
+    fun groupFolders(
+        galleries: List<DownloadInfo>,
+        unknownLabel: String,
+        sortMode: Int = 4,
+    ): List<AuthorFolder> {
         val grouped = galleries.groupBy { authorKey(it) }
         val folders = grouped.map { (key, list) ->
             val cover = selectCover(list)
@@ -104,14 +108,28 @@ object AuthorIndex {
             AuthorFolder(key, displayName(key, unknownLabel), list, cover, totalOpens)
         }
         return folders.sortedWith { a, b ->
-            val cmp = when {
-                a.authorKey.isEmpty() && b.authorKey.isEmpty() -> 0
-                a.authorKey.isEmpty() -> 1
-                b.authorKey.isEmpty() -> -1
-                sortDescending -> b.authorKey.compareTo(a.authorKey, ignoreCase = true)
-                else -> a.authorKey.compareTo(b.authorKey, ignoreCase = true)
+            when (sortMode) {
+                11 -> {
+                    val c = b.totalOpens.compareTo(a.totalOpens)
+                    if (c != 0) c else compareAuthorFolder(a, b, descending = false)
+                }
+                12 -> {
+                    val c = a.totalOpens.compareTo(b.totalOpens)
+                    if (c != 0) c else compareAuthorFolder(a, b, descending = false)
+                }
+                else -> compareAuthorFolder(a, b, descending = sortMode == 5)
             }
-            if (cmp != 0) cmp else a.displayName.compareTo(b.displayName, ignoreCase = true)
         }
+    }
+
+    private fun compareAuthorFolder(a: AuthorFolder, b: AuthorFolder, descending: Boolean): Int {
+        val cmp = when {
+            a.authorKey.isEmpty() && b.authorKey.isEmpty() -> 0
+            a.authorKey.isEmpty() -> 1
+            b.authorKey.isEmpty() -> -1
+            descending -> b.authorKey.compareTo(a.authorKey, ignoreCase = true)
+            else -> a.authorKey.compareTo(b.authorKey, ignoreCase = true)
+        }
+        return if (cmp != 0) cmp else a.displayName.compareTo(b.displayName, ignoreCase = true)
     }
 }

@@ -20,6 +20,7 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
+import android.os.Parcelable
 import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.MenuItem
@@ -70,6 +71,7 @@ import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
 import com.hippo.unifile.UniFile
+import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
 import com.hippo.util.launchNonCancellable
 import com.hippo.util.launchUI
@@ -113,6 +115,7 @@ class DownloadsScene :
     private var authorViewMode = false
     private var selectedAuthor: String? = null
     private var selectedAuthorTitle: String? = null
+    private var savedAuthorScrollState: Parcelable? = null
     private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
     private var mType = -1
     private var mInitPosition = -1
@@ -226,6 +229,8 @@ class DownloadsScene :
                     7 -> getName(title2).compareTo(getName(title1), true)
                     8 -> o1.category.compareTo(o2.category)
                     9 -> o2.category.compareTo(o1.category)
+                    11 -> compareOpenCount(o1, o2, title1, title2, descending = true)
+                    12 -> compareOpenCount(o1, o2, title1, title2, descending = false)
                     else -> 0
                 }
             }
@@ -234,7 +239,7 @@ class DownloadsScene :
             com.hippo.ehviewer.tags.AuthorIndex.groupFolders(
                 mList!!,
                 getString(R.string.download_author_unknown),
-                sortDescending = mSort == 5,
+                sortMode = mSort,
             )
         } else {
             emptyList()
@@ -244,6 +249,15 @@ class DownloadsScene :
 
         updateTitle()
         Settings.putRecentDownloadLabel(mLabel)
+    }
+
+    private fun openAuthorFolder(folder: com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder) {
+        savedAuthorScrollState = mLayoutManager?.onSaveInstanceState()
+        selectedAuthor = folder.authorKey
+        selectedAuthorTitle = folder.displayName
+        updateForLabel()
+        updateView()
+        mLayoutManager?.scrollToPositionWithOffset(0, 0)
     }
 
     private fun updateTitle() {
@@ -266,12 +280,20 @@ class DownloadsScene :
 
     private fun onRestore(savedInstanceState: Bundle) {
         mLabel = savedInstanceState.getString(KEY_LABEL)
+        authorViewMode = savedInstanceState.getBoolean(KEY_AUTHOR_VIEW, false)
+        selectedAuthor = savedInstanceState.getString(KEY_SELECTED_AUTHOR)
+        selectedAuthorTitle = savedInstanceState.getString(KEY_SELECTED_AUTHOR_TITLE)
+        savedAuthorScrollState = savedInstanceState.getParcelableCompat(KEY_AUTHOR_SCROLL_STATE)
         updateForLabel()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_LABEL, mLabel)
+        outState.putBoolean(KEY_AUTHOR_VIEW, authorViewMode)
+        outState.putString(KEY_SELECTED_AUTHOR, selectedAuthor)
+        outState.putString(KEY_SELECTED_AUTHOR_TITLE, selectedAuthorTitle)
+        outState.putParcelable(KEY_AUTHOR_SCROLL_STATE, savedAuthorScrollState)
     }
 
     override fun onCreateViewWithToolbar(
@@ -336,10 +358,12 @@ class DownloadsScene :
         super.onViewCreated(view, savedInstanceState)
         updateTitle()
         setNavigationIcon(R.drawable.ic_baseline_menu_24)
+        setMenuItemChecked(R.id.action_author_view, authorViewMode)
     }
 
     override fun onResume() {
         super.onResume()
+        setMenuItemChecked(R.id.action_author_view, authorViewMode)
         syncAuthorIndex()
     }
 
@@ -392,6 +416,7 @@ class DownloadsScene :
                 authorViewMode = !authorViewMode
                 selectedAuthor = null
                 selectedAuthorTitle = null
+                savedAuthorScrollState = null
                 item.isChecked = authorViewMode
                 updateForLabel()
                 updateView()
@@ -613,6 +638,8 @@ class DownloadsScene :
             selectedAuthorTitle = null
             updateForLabel()
             updateView()
+            savedAuthorScrollState?.let { mLayoutManager?.onRestoreInstanceState(it) }
+            savedAuthorScrollState = null
         } else {
             super.onBackPressed()
         }
@@ -1090,9 +1117,15 @@ class DownloadsScene :
             if (null == context || null == activity || null == recyclerView || recyclerView.isInCustomChoice) {
                 return
             }
+            val index = recyclerView.getChildAdapterPosition(itemView)
+            if (authorViewMode && selectedAuthor == null) {
+                if (thumb === v && index in authorFolders.indices) {
+                    openAuthorFolder(authorFolders[index])
+                }
+                return
+            }
             val list = mList ?: return
             val size = list.size
-            val index = recyclerView.getChildAdapterPosition(itemView)
             if (index < 0 || index >= size) {
                 return
             }
@@ -1184,10 +1217,7 @@ class DownloadsScene :
                     TransitionNameFactory.getThumbTransitionName(cover.gid),
                 )
                 holder.itemView.setOnClickListener {
-                    selectedAuthor = folder.authorKey
-                    selectedAuthorTitle = folder.displayName
-                    updateForLabel()
-                    updateView()
+                    openAuthorFolder(folder)
                 }
                 holder.itemView.setOnLongClickListener(null)
                 return
@@ -1445,6 +1475,10 @@ class DownloadsScene :
         const val ACTION_CLEAR_DOWNLOAD_SERVICE = "clear_download_service"
         private val PATTERN_NAME = Regex("^(?:\\([^\\[\\]()]+\\))?\\s*(?:\\[[^\\[\\]]+])?\\s*(.+)")
         private const val KEY_LABEL = "label"
+        private const val KEY_AUTHOR_VIEW = "author_view"
+        private const val KEY_SELECTED_AUTHOR = "selected_author"
+        private const val KEY_SELECTED_AUTHOR_TITLE = "selected_author_title"
+        private const val KEY_AUTHOR_SCROLL_STATE = "author_scroll_state"
         private const val LABEL_OFFSET = 2
         private const val PAYLOAD_STATE = 0
 
@@ -1459,6 +1493,15 @@ class DownloadsScene :
                 else -> a1.compareTo(a2, true)
             }
             return if (cmp != 0) cmp else title1.compareTo(title2, true)
+        }
+
+        private fun compareOpenCount(o1: DownloadInfo, o2: DownloadInfo, title1: String, title2: String, descending: Boolean): Int {
+            val c1 = com.hippo.ehviewer.tags.AuthorIndex.openCount(o1.gid)
+            val c2 = com.hippo.ehviewer.tags.AuthorIndex.openCount(o2.gid)
+            val cmp = if (descending) c2.compareTo(c1) else c1.compareTo(c2)
+            if (cmp != 0) return cmp
+            val timeCmp = if (descending) o2.time.compareTo(o1.time) else o1.time.compareTo(o2.time)
+            return if (timeCmp != 0) timeCmp else title1.compareTo(title2, true)
         }
 
         private fun getName(title: String): String {

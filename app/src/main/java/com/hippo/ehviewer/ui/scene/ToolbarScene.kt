@@ -84,6 +84,10 @@ abstract class ToolbarScene : BaseScene() {
         mToolbar?.setNavigationIcon(resId)
     }
 
+    protected fun setMenuItemChecked(id: Int, checked: Boolean) {
+        mToolbar?.menu?.findItem(id)?.isChecked = checked
+    }
+
     fun setTitle(@StringRes resId: Int) {
         setTitle(getString(resId))
     }
