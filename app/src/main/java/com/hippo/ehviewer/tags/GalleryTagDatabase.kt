@@ -97,6 +97,7 @@ abstract class GalleryTagDao {
             put((old ?: TagSync(gid, token)).copy(token = token, status = if (token.isNullOrBlank()) "missing" else "pending", attempts = 0))
         }
     }
+
     @Query("SELECT * FROM gallery_tags WHERE namespace IN ('artist', 'group')")
     abstract suspend fun allAuthorTags(): List<GalleryTag>
 

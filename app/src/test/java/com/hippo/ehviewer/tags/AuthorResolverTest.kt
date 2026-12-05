@@ -66,10 +66,22 @@ class AuthorResolverTest {
     }
 
     @Test fun coverSelectionPrefersHighestRatingThenFirstWhenUnrated() {
-        val unrated1 = DownloadInfo().apply { gid = 1; rating = -1f }
-        val unrated2 = DownloadInfo().apply { gid = 2; rating = -1f }
-        val ratedHigh = DownloadInfo().apply { gid = 3; rating = 4.8f }
-        val ratedLow = DownloadInfo().apply { gid = 4; rating = 3.2f }
+        val unrated1 = DownloadInfo().apply {
+            gid = 1
+            rating = -1f
+        }
+        val unrated2 = DownloadInfo().apply {
+            gid = 2
+            rating = -1f
+        }
+        val ratedHigh = DownloadInfo().apply {
+            gid = 3
+            rating = 4.8f
+        }
+        val ratedLow = DownloadInfo().apply {
+            gid = 4
+            rating = 3.2f
+        }
 
         assertEquals(3L, AuthorIndex.selectCover(listOf(unrated1, ratedLow, ratedHigh)).gid)
         assertEquals(1L, AuthorIndex.selectCover(listOf(unrated1, unrated2)).gid)

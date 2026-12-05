@@ -52,6 +52,7 @@ object EhTagDatabase {
     const val TYPE_START = 1
     const val TYPE_CONTAIN = 2
     private lateinit var tagGroups: TagGroups
+
     @Volatile private var canonicalIndex: Map<String, Map<String, String>> = emptyMap()
     private val dir = AppConfig.getFilesDir("tag-translations")
     private val urls = getMetadata(EhApplication.application)
