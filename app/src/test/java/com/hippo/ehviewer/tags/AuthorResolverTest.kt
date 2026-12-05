@@ -68,15 +68,40 @@ class AuthorResolverTest {
         assertEquals("毎日エンゼル", decoyBracket.artist)
         assertEquals("title", decoyBracket.source)
 
-        val unmatched = AuthorResolver.resolve(
+        val unmatchedFallback = AuthorResolver.resolve(
             artistTags = emptyList(),
             groupTags = emptyList(),
-            title = "[未知漢化組] Unmatched Gallery",
+            title = "[UnmatchedGroup(UnmatchedArtist)] [Second] Unmatched Gallery",
             titleJpn = null,
             lookup = lookup,
         )
-        assertEquals("", unmatched.authorKey)
-        assertEquals("none", unmatched.source)
+        assertEquals("unmatchedartist", unmatchedFallback.authorKey)
+        assertEquals("UnmatchedArtist", unmatchedFallback.artist)
+        assertEquals("UnmatchedGroup", unmatchedFallback.groupName)
+        assertEquals("title", unmatchedFallback.source)
+
+        val blacklistedAll = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "[禁漫漢化組] Unmatched Gallery",
+            titleJpn = null,
+            lookup = lookup,
+            blacklist = setOf("禁漫漢化組"),
+        )
+        assertEquals("", blacklistedAll.authorKey)
+        assertEquals("none", blacklistedAll.source)
+
+        val blacklistedSkippedToFallback = AuthorResolver.resolve(
+            artistTags = emptyList(),
+            groupTags = emptyList(),
+            title = "[禁漫漢化組] [UnmatchedSolo] Gallery",
+            titleJpn = null,
+            lookup = lookup,
+            blacklist = setOf("禁漫漢化組"),
+        )
+        assertEquals("unmatchedsolo", blacklistedSkippedToFallback.authorKey)
+        assertEquals("UnmatchedSolo", blacklistedSkippedToFallback.artist)
+        assertEquals("title", blacklistedSkippedToFallback.source)
 
         val byTitleSingleGroup = AuthorResolver.resolve(
             artistTags = emptyList(),

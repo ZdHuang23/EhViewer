@@ -118,6 +118,24 @@ class DownloadFragment : BasePreferenceFragment() {
                 refreshTagStatus()
             }
         refreshTagStatus()
+        findPreference<Preference>("author_blacklist")?.setOnPreferenceClickListener {
+            val builder = com.hippo.app.EditTextDialogBuilder(
+                requireContext(),
+                Settings.authorBlacklist,
+                getString(R.string.author_blacklist_hint),
+            )
+            builder.editText.isSingleLine = false
+            builder.setTitle(R.string.author_blacklist)
+            builder.setPositiveButton(android.R.string.ok) { _, _ ->
+                Settings.putAuthorBlacklist(builder.text)
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    com.hippo.ehviewer.tags.AuthorIndex.sync(requireContext().applicationContext, forceRebuild = true)
+                }
+            }
+            builder.setNegativeButton(android.R.string.cancel, null)
+            builder.show()
+            true
+        }
         findPreference<Preference>("ad_clean_all")?.setOnPreferenceClickListener {
             AlertDialog.Builder(requireContext()).setMessage(getString(R.string.ad_bulk_confirm, Settings.adTailPages))
                 .setPositiveButton(android.R.string.ok) { _, _ ->

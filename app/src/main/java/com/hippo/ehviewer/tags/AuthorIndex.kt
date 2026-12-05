@@ -33,7 +33,7 @@ object AuthorIndex {
 
     fun authorKey(info: GalleryInfo): String {
         authors[info.gid]?.let { return it.authorKey }
-        return AuthorResolver.resolve(emptyList(), emptyList(), info.title, info.titleJpn, lookup).authorKey
+        return AuthorResolver.resolve(emptyList(), emptyList(), info.title, info.titleJpn, lookup, Settings.authorBlacklistSet()).authorKey
     }
 
     fun displayName(authorKey: String, galleries: List<DownloadInfo>, fallbackUnknown: String): String {
@@ -64,7 +64,7 @@ object AuthorIndex {
         val info = EhDB.allDownloadInfo.firstOrNull { it.gid == gid }
         val artistTags = tags.filter { it.namespace == "artist" }.map { it.name }
         val groupTags = tags.filter { it.namespace == "group" }.map { it.name }
-        val resolved = AuthorResolver.resolve(artistTags, groupTags, info?.title, info?.titleJpn, lookup)
+        val resolved = AuthorResolver.resolve(artistTags, groupTags, info?.title, info?.titleJpn, lookup, Settings.authorBlacklistSet())
         val row = GalleryAuthor(gid, resolved.authorKey, resolved.artist, resolved.groupName, resolved.source, System.currentTimeMillis())
         GalleryTagDatabase.get(context).authors().upsert(row)
         authors[gid] = row
@@ -80,6 +80,7 @@ object AuthorIndex {
         val tagsByGid = db.tags().allAuthorTags().groupBy { it.gid }
         val now = System.currentTimeMillis()
         val toSave = ArrayList<GalleryAuthor>()
+        val blacklist = Settings.authorBlacklistSet()
         for (info in downloads) {
             val gid = info.gid
             val gidTags = tagsByGid[gid].orEmpty()
@@ -89,7 +90,7 @@ object AuthorIndex {
             val old = existing[gid]
             val needsUpdate = forceRebuild || old == null || (hasTag && old.source != "tag")
             if (needsUpdate) {
-                val resolved = AuthorResolver.resolve(artistTags, groupTags, info.title, info.titleJpn, lookup)
+                val resolved = AuthorResolver.resolve(artistTags, groupTags, info.title, info.titleJpn, lookup, blacklist)
                 val row = GalleryAuthor(gid, resolved.authorKey, resolved.artist, resolved.groupName, resolved.source, now)
                 toSave.add(row)
                 authors[gid] = row

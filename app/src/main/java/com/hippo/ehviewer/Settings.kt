@@ -267,6 +267,11 @@ object Settings {
     private const val DEFAULT_CLIPBOARD_TEXT_HASH_CODE = 0
     private const val KEY_ARCHIVE_PASSWDS = "archive_passwds"
     private const val KEY_NOTIFICATION_REQUIRED = "notification_required"
+    private const val KEY_AUTHOR_VIEW_MODE = "author_view_mode"
+    private const val KEY_AUTHOR_VIEW_SELECTED = "author_view_selected"
+    private const val KEY_AUTHOR_VIEW_SELECTED_TITLE = "author_view_selected_title"
+    private const val KEY_AUTHOR_BLACKLIST = "author_blacklist"
+    private const val DEFAULT_AUTHOR_BLACKLIST = "禁漫漢化組\n禁漫汉化组"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -848,4 +853,35 @@ object Settings {
     fun putNotificationRequired() {
         putBoolean(KEY_NOTIFICATION_REQUIRED, true)
     }
+
+    val authorViewMode: Boolean
+        get() = getBoolean(KEY_AUTHOR_VIEW_MODE, false)
+    fun putAuthorViewMode(value: Boolean) {
+        putBoolean(KEY_AUTHOR_VIEW_MODE, value)
+    }
+
+    val authorViewSelected: String?
+        get() = getString(KEY_AUTHOR_VIEW_SELECTED, null)
+    fun putAuthorViewSelected(value: String?) {
+        putString(KEY_AUTHOR_VIEW_SELECTED, value)
+    }
+
+    val authorViewSelectedTitle: String?
+        get() = getString(KEY_AUTHOR_VIEW_SELECTED_TITLE, null)
+    fun putAuthorViewSelectedTitle(value: String?) {
+        putString(KEY_AUTHOR_VIEW_SELECTED_TITLE, value)
+    }
+
+    val authorBlacklist: String
+        get() = getString(KEY_AUTHOR_BLACKLIST, DEFAULT_AUTHOR_BLACKLIST) ?: DEFAULT_AUTHOR_BLACKLIST
+    fun putAuthorBlacklist(value: String) {
+        putString(KEY_AUTHOR_BLACKLIST, value)
+    }
+
+    fun authorBlacklistSet(): Set<String> = authorBlacklist
+        .split('\n', '\r', ',', '，')
+        .asSequence()
+        .map { it.trim().replace(" ", "").lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet()
 }

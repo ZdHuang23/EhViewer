@@ -712,6 +712,9 @@
     <string name="tag_retry">重试失败及不可用画廊</string>
     <string name="tag_refresh">重新获取全部标签</string>
     <string name="tag_refresh_summary">旧标签保留到获取成功；线上失效画廊无法重建。标签库不参与备份。</string>
+    <string name="author_blacklist">作者识别黑名单</string>
+    <string name="author_blacklist_summary">从标题方括号识别作者时跳过的污染词（每行或逗号分隔）</string>
+    <string name="author_blacklist_hint">每行或用逗号分隔一个黑名单词条</string>
     <string name="tag_stats">已保存 %1$d · 待处理 %2$d · 不可用 %3$d · 失败 %4$d · 缺少身份信息 %5$d</string>
     <string name="tag_filter">本地标签筛选</string>
     <string name="tag_filter_hint">支持类别缩写：o、l、a 等。空格表示与，~ 表示或，- 表示排除，$ 精确匹配；含空格的标签加双引号。留空取消。</string>

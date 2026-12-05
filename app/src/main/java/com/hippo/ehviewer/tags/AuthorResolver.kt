@@ -41,6 +41,7 @@ object AuthorResolver {
         title: String?,
         titleJpn: String?,
         lookup: TagLookup = TagLookup { _, _ -> null },
+        blacklist: Set<String> = emptySet(),
     ): ResolvedAuthor {
         val rawTagArtist = artistTags.firstOrNull { it.isNotBlank() }?.trim()
         val rawTagGroup = groupTags.firstOrNull { it.isNotBlank() }?.trim()
@@ -51,8 +52,8 @@ object AuthorResolver {
         }
         if (rawTagGroup != null) {
             val groupKey = rawTagGroup.lowercase()
-            val titleArtist = resolveFromBrackets(title, lookup, artistOnly = true)
-                ?: resolveFromBrackets(titleJpn, lookup, artistOnly = true)
+            val titleArtist = resolveFromBrackets(title, lookup, artistOnly = true, blacklist = blacklist, allowUnmatchedFallback = false)
+                ?: resolveFromBrackets(titleJpn, lookup, artistOnly = true, blacklist = blacklist, allowUnmatchedFallback = false)
             if (titleArtist != null) {
                 return ResolvedAuthor(titleArtist.authorKey, titleArtist.artist, rawTagGroup, "tag")
             }
@@ -60,31 +61,54 @@ object AuthorResolver {
             return ResolvedAuthor(groupKey, null, displayGroup, "tag")
         }
 
-        return resolveFromBrackets(title, lookup, artistOnly = false)
-            ?: resolveFromBrackets(titleJpn, lookup, artistOnly = false)
+        return resolveFromBrackets(title, lookup, artistOnly = false, blacklist = blacklist, allowUnmatchedFallback = false)
+            ?: resolveFromBrackets(titleJpn, lookup, artistOnly = false, blacklist = blacklist, allowUnmatchedFallback = false)
+            ?: resolveFromBrackets(title, lookup, artistOnly = false, blacklist = blacklist, allowUnmatchedFallback = true)
+            ?: resolveFromBrackets(titleJpn, lookup, artistOnly = false, blacklist = blacklist, allowUnmatchedFallback = true)
             ?: ResolvedAuthor("", null, null, "none")
+    }
+
+    private fun isBlacklisted(candidate: String?, blacklist: Set<String>): Boolean {
+        if (candidate.isNullOrBlank() || blacklist.isEmpty()) return false
+        return candidate.trim().replace(" ", "").lowercase() in blacklist
     }
 
     private fun resolveFromBrackets(
         title: String?,
         lookup: TagLookup,
         artistOnly: Boolean,
+        blacklist: Set<String>,
+        allowUnmatchedFallback: Boolean,
     ): ResolvedAuthor? {
         var firstGroupFallback: ResolvedAuthor? = null
+        var firstUnmatchedFallback: ResolvedAuthor? = null
         for (parsed in parseAllBrackets(title)) {
             if (parsed.group != null && parsed.artist != null) {
-                val canonicalArtist = lookup.findCanonical("a", parsed.artist)
-                if (canonicalArtist != null) {
-                    val canonicalGroup = lookup.findCanonical("g", parsed.group)
-                    return ResolvedAuthor(canonicalArtist, parsed.artist, canonicalGroup ?: parsed.group, "title")
+                if (isBlacklisted("${parsed.group}(${parsed.artist})", blacklist)) continue
+                val artistBlacklisted = isBlacklisted(parsed.artist, blacklist)
+                val groupBlacklisted = isBlacklisted(parsed.group, blacklist)
+                if (!artistBlacklisted) {
+                    val canonicalArtist = lookup.findCanonical("a", parsed.artist)
+                    if (canonicalArtist != null) {
+                        val canonicalGroup = if (!groupBlacklisted) lookup.findCanonical("g", parsed.group) else null
+                        val groupDisplay = if (!groupBlacklisted) canonicalGroup ?: parsed.group else null
+                        return ResolvedAuthor(canonicalArtist, parsed.artist, groupDisplay, "title")
+                    }
+                    if (allowUnmatchedFallback && firstUnmatchedFallback == null) {
+                        val groupDisplay = if (!groupBlacklisted) parsed.group else null
+                        firstUnmatchedFallback = ResolvedAuthor(parsed.artist.lowercase(), parsed.artist, groupDisplay, "title")
+                    }
                 }
-                if (!artistOnly && firstGroupFallback == null) {
+                if (!artistOnly && !groupBlacklisted && firstGroupFallback == null) {
                     val canonicalGroup = lookup.findCanonical("g", parsed.group)
                     if (canonicalGroup != null) {
                         firstGroupFallback = ResolvedAuthor(canonicalGroup, null, parsed.group, "title")
+                    } else if (allowUnmatchedFallback && artistBlacklisted && firstUnmatchedFallback == null) {
+                        firstUnmatchedFallback = ResolvedAuthor(parsed.group.lowercase(), null, parsed.group, "title")
                     }
                 }
             } else if (!parsed.artist.isNullOrBlank()) {
+                if (isBlacklisted(parsed.artist, blacklist)) continue
                 val canonicalArtist = lookup.findCanonical("a", parsed.artist)
                 if (canonicalArtist != null) {
                     return ResolvedAuthor(canonicalArtist, parsed.artist, null, "title")
@@ -95,9 +119,12 @@ object AuthorResolver {
                         firstGroupFallback = ResolvedAuthor(canonicalGroup, null, parsed.artist, "title")
                     }
                 }
+                if (allowUnmatchedFallback && firstUnmatchedFallback == null) {
+                    firstUnmatchedFallback = ResolvedAuthor(parsed.artist.lowercase(), parsed.artist, null, "title")
+                }
             }
         }
-        return firstGroupFallback
+        return firstGroupFallback ?: if (allowUnmatchedFallback) firstUnmatchedFallback else null
     }
 
     private fun findCasedMatch(key: String, title: String?, titleJpn: String?): String? {

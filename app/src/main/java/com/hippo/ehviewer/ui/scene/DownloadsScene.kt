@@ -113,9 +113,9 @@ class DownloadsScene :
     private var tagMatches: Set<Long>? = null
     private var tagFilterJob: kotlinx.coroutines.Job? = null
     private var authorSyncJob: kotlinx.coroutines.Job? = null
-    private var authorViewMode = false
-    private var selectedAuthor: String? = null
-    private var selectedAuthorTitle: String? = null
+    private var authorViewMode = Settings.authorViewMode
+    private var selectedAuthor: String? = Settings.authorViewSelected
+    private var selectedAuthorTitle: String? = Settings.authorViewSelectedTitle
     private var savedAuthorScrollState: Parcelable? = null
     private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
     private var mType = -1
@@ -145,6 +145,9 @@ class DownloadsScene :
         if (-1L != gid) {
             DownloadManager.getDownloadInfo(gid)?.let {
                 mLabel = it.label
+                authorViewMode = false
+                selectedAuthor = null
+                selectedAuthorTitle = null
                 updateForLabel()
                 updateView()
 
@@ -250,6 +253,9 @@ class DownloadsScene :
 
         updateTitle()
         Settings.putRecentDownloadLabel(mLabel)
+        Settings.putAuthorViewMode(authorViewMode)
+        Settings.putAuthorViewSelected(selectedAuthor)
+        Settings.putAuthorViewSelectedTitle(selectedAuthorTitle)
     }
 
     private fun openAuthorFolder(folder: com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder) {

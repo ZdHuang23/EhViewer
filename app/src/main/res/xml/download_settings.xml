@@ -94,6 +94,7 @@
         <SwitchPreferenceCompat android:key="tag_sync_paused" android:defaultValue="false" android:title="@string/tag_pause" app:iconSpaceReserved="false" />
         <Preference android:key="tag_retry" android:title="@string/tag_retry" app:iconSpaceReserved="false" />
         <Preference android:key="tag_refresh" android:title="@string/tag_refresh" android:summary="@string/tag_refresh_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="author_blacklist" android:title="@string/author_blacklist" android:summary="@string/author_blacklist_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/ad_settings" app:iconSpaceReserved="false" android:layout="@layout/preference_tag_category">
         <SwitchPreferenceCompat android:key="ad_auto" android:defaultValue="false" android:title="@string/ad_auto" android:summary="@string/ad_auto_summary" app:iconSpaceReserved="false" />
