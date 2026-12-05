@@ -230,14 +230,7 @@ class GalleryActivity :
             if (replace) mGalleryProvider!!.stop() else return
         }
         if (ACTION_EH == mAction) {
-            mGalleryInfo?.let {
-                mGalleryProvider = EhGalleryProvider(it)
-                if (savedInstanceState == null && it.gid > 0) {
-                    lifecycleScope.launchIO {
-                        com.hippo.ehviewer.tags.AuthorIndex.recordOpen(applicationContext, it.gid)
-                    }
-                }
-            }
+            mGalleryInfo?.let { mGalleryProvider = EhGalleryProvider(it) }
         } else if (Intent.ACTION_VIEW == mAction) {
             if (mUri != null) {
                 try {
@@ -302,12 +295,23 @@ class GalleryActivity :
     private fun onInit() {
         handleIntent(intent)
         buildProvider()
+        recordGalleryOpen()
+    }
+
+    private fun recordGalleryOpen() {
+        val gid = mGalleryInfo?.gid ?: return
+        if (ACTION_EH == mAction && gid > 0) {
+            lifecycleScope.launchIO {
+                com.hippo.ehviewer.tags.AuthorIndex.recordOpen(applicationContext, gid)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
         buildProvider(true)
+        recordGalleryOpen()
         mGalleryProvider?.let {
             lifecycleScope.launchIO {
                 it.start()
