@@ -167,14 +167,17 @@ object EhEngine {
         url: String,
         filter: Boolean,
     ) {
-        // Filter title, uploader, and global category exclusion
+        // Filter title, uploader, language, and global category exclusion
         if (filter) {
             val allowedCategory = Settings.searchCategory
             val filterCategory = !url.contains("f_cats=") &&
                 allowedCategory != EhUtils.NONE &&
                 allowedCategory != EhUtils.ALL_CATEGORY
+            val langFilter = Settings.searchLanguageFilter
             list.removeAll {
                 (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
+                    (langFilter == 1 && it.simpleLanguage != "ZH") ||
+                    (langFilter == 2 && it.simpleLanguage != "ZH" && it.simpleLanguage != "JA" && !it.simpleLanguage.isNullOrBlank()) ||
                     !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
             }
         }

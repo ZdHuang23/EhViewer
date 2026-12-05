@@ -88,6 +88,10 @@ abstract class ToolbarScene : BaseScene() {
         mToolbar?.menu?.findItem(id)?.isChecked = checked
     }
 
+    protected fun setMenuItemVisible(id: Int, visible: Boolean) {
+        mToolbar?.menu?.findItem(id)?.isVisible = visible
+    }
+
     fun setTitle(@StringRes resId: Int) {
         setTitle(getString(resId))
     }

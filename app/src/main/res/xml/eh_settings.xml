@@ -127,6 +127,15 @@
         android:title="@string/settings_eh_show_jpn_title"
         app:iconSpaceReserved="false" />
 
+    <ListPreference
+        android:defaultValue="0"
+        android:key="search_language_filter"
+        android:title="@string/settings_eh_search_language_filter"
+        app:entries="@array/search_language_filter_entries"
+        app:entryValues="@array/search_language_filter_entry_values"
+        app:iconSpaceReserved="false"
+        app:useSimpleSummaryProvider="true" />
+
     <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="show_gallery_pages"

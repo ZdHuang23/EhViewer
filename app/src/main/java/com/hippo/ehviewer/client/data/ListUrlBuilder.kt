@@ -256,11 +256,17 @@ data class ListUrlBuilder(
                 ub.addQuery("f_cats", effectiveCategory.inv() and EhUtils.ALL_CATEGORY)
             }
             // Search key
-            mKeyword?.run {
-                val keyword = trim { it <= ' ' }
-                if (keyword.isNotEmpty()) {
-                    ub.addQuery("f_search", encodeUTF8(this))
-                }
+            val baseKeyword = mKeyword?.trim { it <= ' ' } ?: ""
+            val langFilter = com.hippo.ehviewer.Settings.searchLanguageFilter
+            val hasLangTag = baseKeyword.contains("l:", ignoreCase = true) ||
+                baseKeyword.contains("language:", ignoreCase = true)
+            val effectiveKeyword = if (langFilter == 1 && !hasLangTag) {
+                if (baseKeyword.isEmpty()) "l:chinese$" else "$baseKeyword l:chinese$"
+            } else {
+                baseKeyword
+            }
+            if (effectiveKeyword.isNotEmpty()) {
+                ub.addQuery("f_search", encodeUTF8(effectiveKeyword))
             }
             hash?.let {
                 ub.addQuery("f_shash", it)

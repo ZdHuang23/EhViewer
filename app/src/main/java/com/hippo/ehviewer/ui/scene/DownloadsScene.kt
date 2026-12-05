@@ -108,8 +108,14 @@ class DownloadsScene :
     private var mLabelAdapter: DownloadLabelAdapter? = null
     private var mLabelItemTouchHelper: ItemTouchHelper? = null
     private var mKeyword: String? = null
+    private var mFilterUploader: String? = null
+    private var mFilterMinRating: Float? = null
+    private var mFilterMinOpens: Int? = null
     private var mSort = Settings.defaultSortingMethod
     private var authorSort = Settings.authorViewSort
+    private var gridMode = Settings.downloadGridMode
+    private var mListDecoration: MarginItemDecoration? = null
+    private var mGridDecoration: MarginItemDecoration? = null
     private var tagMatches: Set<Long>? = null
     private var tagFilterJob: kotlinx.coroutines.Job? = null
     private var authorSyncJob: kotlinx.coroutines.Job? = null
@@ -201,15 +207,25 @@ class DownloadsScene :
             }
         }
 
-        if (mType != -1) {
-            mList = ArrayList()
-            list.forEach {
-                if (mKeyword != null && EhUtils.getSuitableTitle(it).contains(mKeyword!!, true) || it.state == mType) {
-                    mList!!.add(it)
-                }
+        mList = when (mType) {
+            in 0..4 -> list.filter { it.state == mType }.toMutableList()
+            5 -> {
+                val kw = mKeyword
+                if (kw.isNullOrBlank()) list else list.filter { EhUtils.getSuitableTitle(it).contains(kw, true) }.toMutableList()
             }
-        } else {
-            mList = list
+            6 -> {
+                val up = mFilterUploader
+                if (up.isNullOrBlank()) list else list.filter { it.uploader?.contains(up, true) == true }.toMutableList()
+            }
+            7 -> {
+                val minR = mFilterMinRating
+                if (minR == null) list else list.filter { it.rating >= minR }.toMutableList()
+            }
+            8 -> {
+                val minO = mFilterMinOpens
+                if (minO == null) list else list.filter { com.hippo.ehviewer.tags.AuthorIndex.openCount(it.gid) >= minO }.toMutableList()
+            }
+            else -> list
         }
 
         tagMatches?.let { ids -> mList = mList!!.filter { it.gid in ids }.toMutableList() }
@@ -235,6 +251,9 @@ class DownloadsScene :
                     9 -> o2.category.compareTo(o1.category)
                     11 -> compareOpenCount(o1, o2, title1, title2, descending = true)
                     12 -> compareOpenCount(o1, o2, title1, title2, descending = false)
+                    13 -> o2.rating.compareTo(o1.rating).let { if (it != 0) it else title1.compareTo(title2, true) }
+                    14 -> o1.rating.compareTo(o2.rating).let { if (it != 0) it else title1.compareTo(title2, true) }
+                    15 -> (o2.posted ?: "").compareTo(o1.posted ?: "").let { if (it != 0) it else o2.time.compareTo(o1.time) }
                     else -> 0
                 }
             }
@@ -276,6 +295,7 @@ class DownloadsScene :
                 else -> getString(R.string.scene_download_title, labelTitle)
             },
         )
+        setMenuItemVisible(R.id.action_author_sort, authorViewMode && selectedAuthor == null)
     }
 
     private fun onInit() {
@@ -324,8 +344,6 @@ class DownloadsScene :
         mAdapter!!.setHasStableIds(true)
         mRecyclerView!!.adapter = mAdapter
         mLayoutManager = AutoStaggeredGridLayoutManager(0, StaggeredGridLayoutManager.VERTICAL)
-        mLayoutManager!!.setColumnSize(Settings.detailSize)
-        mLayoutManager!!.setStrategy(AutoStaggeredGridLayoutManager.STRATEGY_MIN_SIZE)
         mRecyclerView!!.layoutManager = mLayoutManager
         mRecyclerView!!.clipToPadding = false
         mRecyclerView!!.clipChildren = false
@@ -336,11 +354,7 @@ class DownloadsScene :
         if (itemAnimator is SimpleItemAnimator) {
             itemAnimator.supportsChangeAnimations = false
         }
-        val interval = resources.getDimensionPixelOffset(R.dimen.gallery_list_interval)
-        val paddingH = resources.getDimensionPixelOffset(R.dimen.gallery_list_margin_h)
-        val paddingV = resources.getDimensionPixelOffset(R.dimen.gallery_list_margin_v)
-        val decoration = MarginItemDecoration(interval, paddingH, paddingV, paddingH, paddingV)
-        mRecyclerView!!.addItemDecoration(decoration)
+        applyLayoutMode()
         if (mInitPosition >= 0) {
             mRecyclerView!!.scrollToPosition(mInitPosition)
             mInitPosition = -1
@@ -366,6 +380,39 @@ class DownloadsScene :
         updateTitle()
         setNavigationIcon(R.drawable.ic_baseline_menu_24)
         setMenuItemChecked(R.id.action_author_view, authorViewMode)
+        setMenuItemChecked(R.id.action_grid_mode, gridMode)
+        setMenuItemVisible(R.id.action_author_sort, authorViewMode && selectedAuthor == null)
+    }
+
+    private fun applyLayoutMode() {
+        val recyclerView = mRecyclerView ?: return
+        val layoutManager = mLayoutManager ?: return
+        val res = resources
+        if (gridMode) {
+            layoutManager.setColumnSize(Settings.thumbSize)
+            layoutManager.setStrategy(AutoStaggeredGridLayoutManager.STRATEGY_SUITABLE_SIZE)
+            mListDecoration?.let { recyclerView.removeItemDecoration(it) }
+            if (mGridDecoration == null) {
+                val interval = res.getDimensionPixelOffset(R.dimen.gallery_grid_interval)
+                val paddingH = res.getDimensionPixelOffset(R.dimen.gallery_grid_margin_h)
+                val paddingV = res.getDimensionPixelOffset(R.dimen.gallery_grid_margin_v)
+                mGridDecoration = MarginItemDecoration(interval, paddingH, paddingV, paddingH, paddingV)
+            }
+            recyclerView.removeItemDecoration(mGridDecoration!!)
+            recyclerView.addItemDecoration(mGridDecoration!!)
+        } else {
+            layoutManager.setColumnSize(Settings.detailSize)
+            layoutManager.setStrategy(AutoStaggeredGridLayoutManager.STRATEGY_MIN_SIZE)
+            mGridDecoration?.let { recyclerView.removeItemDecoration(it) }
+            if (mListDecoration == null) {
+                val interval = res.getDimensionPixelOffset(R.dimen.gallery_list_interval)
+                val paddingH = res.getDimensionPixelOffset(R.dimen.gallery_list_margin_h)
+                val paddingV = res.getDimensionPixelOffset(R.dimen.gallery_list_margin_v)
+                mListDecoration = MarginItemDecoration(interval, paddingH, paddingV, paddingH, paddingV)
+            }
+            recyclerView.removeItemDecoration(mListDecoration!!)
+            recyclerView.addItemDecoration(mListDecoration!!)
+        }
     }
 
     override fun onResume() {
@@ -429,6 +476,29 @@ class DownloadsScene :
                 updateView()
                 return true
             }
+            R.id.action_grid_mode -> {
+                gridMode = !gridMode
+                Settings.downloadGridMode = gridMode
+                item.isChecked = gridMode
+                applyLayoutMode()
+                mAdapter?.notifyDataSetChanged()
+                return true
+            }
+            R.id.action_author_sort -> {
+                AlertDialog.Builder(requireActivity())
+                    .setSingleChoiceItems(
+                        R.array.author_view_sort,
+                        authorSort,
+                    ) { dialog: DialogInterface, which: Int ->
+                        authorSort = which
+                        Settings.authorViewSort = which
+                        dialog.dismiss()
+                        updateForLabel()
+                        updateView()
+                    }
+                    .show()
+                return true
+            }
             R.id.action_tag_filter -> {
                 com.hippo.ehviewer.tags.LocalTagFilterDialog(requireContext()) { query, unknown ->
                     tagFilterJob?.cancel()
@@ -460,13 +530,20 @@ class DownloadsScene :
                         mType + 1,
                     ) { dialog: DialogInterface, which: Int ->
                         dialog.dismiss()
-                        if (which == 6) {
-                            showFilterTitleDialog()
-                        } else {
-                            mType = which - 1
-                            mKeyword = null
-                            updateForLabel()
-                            updateView()
+                        when (which) {
+                            6 -> showFilterTitleDialog()
+                            7 -> showFilterUploaderDialog()
+                            8 -> showFilterMinRatingDialog()
+                            9 -> showFilterMinOpensDialog()
+                            else -> {
+                                mType = which - 1
+                                mKeyword = null
+                                mFilterUploader = null
+                                mFilterMinRating = null
+                                mFilterMinOpens = null
+                                updateForLabel()
+                                updateView()
+                            }
                         }
                     }
                     .show()
@@ -515,33 +592,18 @@ class DownloadsScene :
                 return true
             }
             R.id.action_sort -> {
-                if (authorViewMode && selectedAuthor == null) {
-                    AlertDialog.Builder(requireActivity())
-                        .setSingleChoiceItems(
-                            R.array.author_view_sort,
-                            authorSort,
-                        ) { dialog: DialogInterface, which: Int ->
-                            authorSort = which
-                            Settings.authorViewSort = which
-                            dialog.dismiss()
-                            updateForLabel()
-                            updateView()
-                        }
-                        .show()
-                } else {
-                    AlertDialog.Builder(requireActivity())
-                        .setSingleChoiceItems(
-                            R.array.download_sort,
-                            mSort,
-                        ) { dialog: DialogInterface, which: Int ->
-                            mSort = which
-                            Settings.putDefaultSortingMethod(which)
-                            dialog.dismiss()
-                            updateForLabel()
-                            updateView()
-                        }
-                        .show()
-                }
+                AlertDialog.Builder(requireActivity())
+                    .setSingleChoiceItems(
+                        R.array.download_sort,
+                        mSort,
+                    ) { dialog: DialogInterface, which: Int ->
+                        mSort = which
+                        Settings.putDefaultSortingMethod(which)
+                        dialog.dismiss()
+                        updateForLabel()
+                        updateView()
+                    }
+                    .show()
                 return true
             }
             else -> return false
@@ -549,11 +611,45 @@ class DownloadsScene :
     }
 
     private fun showFilterTitleDialog() {
-        val builder = EditTextDialogBuilder(
-            requireActivity(),
-            null,
-            getString(R.string.download_filter_title),
-        )
+        showTextFilterDialog(getString(R.string.download_filter_title), mKeyword) { text ->
+            mType = 5
+            mKeyword = text.lowercase()
+            updateForLabel()
+            updateView()
+        }
+    }
+
+    private fun showFilterUploaderDialog() {
+        showTextFilterDialog(getString(R.string.download_filter_uploader), mFilterUploader) { text ->
+            mType = 6
+            mFilterUploader = text
+            updateForLabel()
+            updateView()
+        }
+    }
+
+    private fun showFilterMinRatingDialog() {
+        showTextFilterDialog(getString(R.string.download_filter_min_rating), mFilterMinRating?.toString()) { text ->
+            val rating = text.toFloatOrNull() ?: return@showTextFilterDialog
+            mType = 7
+            mFilterMinRating = rating
+            updateForLabel()
+            updateView()
+        }
+    }
+
+    private fun showFilterMinOpensDialog() {
+        showTextFilterDialog(getString(R.string.download_filter_min_opens), mFilterMinOpens?.toString()) { text ->
+            val opens = text.toIntOrNull() ?: return@showTextFilterDialog
+            mType = 8
+            mFilterMinOpens = opens
+            updateForLabel()
+            updateView()
+        }
+    }
+
+    private fun showTextFilterDialog(hint: String, initial: String?, onConfirm: (String) -> Unit) {
+        val builder = EditTextDialogBuilder(requireActivity(), initial, hint)
         builder.setTitle(R.string.search)
         builder.setPositiveButton(android.R.string.ok, null)
         val dialog = builder.show()
@@ -565,10 +661,7 @@ class DownloadsScene :
             } else {
                 builder.setError(null)
                 dialog.dismiss()
-                mType = 5
-                mKeyword = text.lowercase()
-                updateForLabel()
-                updateView()
+                onConfirm(text)
             }
         }
     }
@@ -873,58 +966,60 @@ class DownloadsScene :
     }
 
     private fun bindState(holder: DownloadHolder, info: DownloadInfo, state: String) {
-        holder.uploader.visibility = View.VISIBLE
+        if (gridMode) return
+        holder.uploader?.visibility = View.VISIBLE
         holder.rating.visibility = View.VISIBLE
         holder.category.visibility = View.VISIBLE
-        holder.state.visibility = View.VISIBLE
-        holder.progressBar.visibility = View.GONE
-        holder.percent.visibility = View.GONE
-        holder.speed.visibility = View.GONE
+        holder.state?.visibility = View.VISIBLE
+        holder.progressBar?.visibility = View.GONE
+        holder.percent?.visibility = View.GONE
+        holder.speed?.visibility = View.GONE
         if (info.state == DownloadInfo.STATE_WAIT || info.state == DownloadInfo.STATE_DOWNLOAD) {
-            holder.start.visibility = View.GONE
-            holder.stop.visibility = View.VISIBLE
+            holder.start?.visibility = View.GONE
+            holder.stop?.visibility = View.VISIBLE
         } else {
-            holder.start.visibility = View.VISIBLE
-            holder.stop.visibility = View.GONE
+            holder.start?.visibility = View.VISIBLE
+            holder.stop?.visibility = View.GONE
         }
-        holder.state.text = state
+        holder.state?.text = state
         if (mSort == 0 && mType == -1) {
-            holder.move.visibility = View.VISIBLE
+            holder.move?.visibility = View.VISIBLE
         } else {
-            holder.move.visibility = View.GONE
+            holder.move?.visibility = View.GONE
         }
     }
 
     @SuppressLint("SetTextI18n")
     private fun bindProgress(holder: DownloadHolder, info: DownloadInfo) {
-        holder.uploader.visibility = View.GONE
+        if (gridMode) return
+        holder.uploader?.visibility = View.GONE
         holder.rating.visibility = View.GONE
         holder.category.visibility = View.GONE
-        holder.state.visibility = View.GONE
-        holder.progressBar.visibility = View.VISIBLE
-        holder.percent.visibility = View.VISIBLE
-        holder.speed.visibility = View.VISIBLE
+        holder.state?.visibility = View.GONE
+        holder.progressBar?.visibility = View.VISIBLE
+        holder.percent?.visibility = View.VISIBLE
+        holder.speed?.visibility = View.VISIBLE
         if (info.state == DownloadInfo.STATE_WAIT || info.state == DownloadInfo.STATE_DOWNLOAD) {
-            holder.start.visibility = View.GONE
-            holder.stop.visibility = View.VISIBLE
+            holder.start?.visibility = View.GONE
+            holder.stop?.visibility = View.VISIBLE
         } else {
-            holder.start.visibility = View.VISIBLE
-            holder.stop.visibility = View.GONE
+            holder.start?.visibility = View.VISIBLE
+            holder.stop?.visibility = View.GONE
         }
         if (info.total <= 0 || info.finished < 0) {
-            holder.percent.text = null
-            holder.progressBar.isIndeterminate = true
+            holder.percent?.text = null
+            holder.progressBar?.isIndeterminate = true
         } else {
-            holder.percent.text = info.finished.toString() + "/" + info.total
-            holder.progressBar.isIndeterminate = false
-            holder.progressBar.max = info.total
-            holder.progressBar.progress = info.finished
+            holder.percent?.text = info.finished.toString() + "/" + info.total
+            holder.progressBar?.isIndeterminate = false
+            holder.progressBar?.max = info.total
+            holder.progressBar?.progress = info.finished
         }
         var speed = info.speed
         if (speed < 0) {
             speed = 0
         }
-        holder.speed.text = FileUtils.humanReadableByteCount(speed, false) + "/S"
+        holder.speed?.text = FileUtils.humanReadableByteCount(speed, false) + "/S"
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1113,23 +1208,25 @@ class DownloadsScene :
         View.OnTouchListener {
         val thumb: LoadImageView = itemView.findViewById(R.id.thumb)
         val title: TextView = itemView.findViewById(R.id.title)
-        val uploader: TextView = itemView.findViewById(R.id.uploader)
+        val uploader: TextView? = itemView.findViewById(R.id.uploader)
         val rating: SimpleRatingView = itemView.findViewById(R.id.rating)
         val category: TextView = itemView.findViewById(R.id.category)
-        val start: View = itemView.findViewById(R.id.start)
-        val stop: View = itemView.findViewById(R.id.stop)
-        val move: View = itemView.findViewById(R.id.move)
-        val state: TextView = itemView.findViewById(R.id.state)
-        val progressBar: ProgressBar = itemView.findViewById(R.id.progress_bar)
-        val percent: TextView = itemView.findViewById(R.id.percent)
-        val speed: TextView = itemView.findViewById(R.id.speed)
+        val start: View? = itemView.findViewById(R.id.start)
+        val stop: View? = itemView.findViewById(R.id.stop)
+        val move: View? = itemView.findViewById(R.id.move)
+        val state: TextView? = itemView.findViewById(R.id.state)
+        val progressBar: ProgressBar? = itemView.findViewById(R.id.progress_bar)
+        val percent: TextView? = itemView.findViewById(R.id.percent)
+        val speed: TextView? = itemView.findViewById(R.id.speed)
+        val pages: TextView? = itemView.findViewById(R.id.pages)
+        val simpleLanguage: TextView? = itemView.findViewById(R.id.simple_language)
 
         init {
             // TODO cancel on click listener when select items
             thumb.setOnClickListener(this)
-            start.setOnClickListener(this)
-            stop.setOnClickListener(this)
-            move.setOnTouchListener(this)
+            start?.setOnClickListener(this)
+            stop?.setOnClickListener(this)
+            move?.setOnTouchListener(this)
         }
 
         override fun onClick(v: View) {
@@ -1142,16 +1239,20 @@ class DownloadsScene :
             val index = recyclerView.getChildAdapterPosition(itemView)
             if (authorViewMode && selectedAuthor == null) {
                 if (thumb === v && index in authorFolders.indices) {
-                    val cover = authorFolders[index].cover
-                    val args = Bundle()
-                    args.putString(
-                        GalleryDetailScene.KEY_ACTION,
-                        GalleryDetailScene.ACTION_GALLERY_INFO,
-                    )
-                    args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, cover)
-                    val announcer = Announcer(GalleryDetailScene::class.java).setArgs(args)
-                    announcer.setTranHelper(EnterGalleryDetailTransaction(thumb))
-                    startScene(announcer)
+                    if (gridMode) {
+                        openAuthorFolder(authorFolders[index])
+                    } else {
+                        val cover = authorFolders[index].cover
+                        val args = Bundle()
+                        args.putString(
+                            GalleryDetailScene.KEY_ACTION,
+                            GalleryDetailScene.ACTION_GALLERY_INFO,
+                        )
+                        args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, cover)
+                        val announcer = Announcer(GalleryDetailScene::class.java).setArgs(args)
+                        announcer.setTranHelper(EnterGalleryDetailTransaction(thumb))
+                        startScene(announcer)
+                    }
                 }
                 return
             }
@@ -1189,6 +1290,17 @@ class DownloadsScene :
         }
     }
 
+    private fun bindGridCategory(categoryView: TextView, category: Int) {
+        categoryView.text = null
+        val color = EhUtils.getCategoryColor(category)
+        val drawable = categoryView.background
+        if (drawable !is com.hippo.drawable.TriangleDrawable) {
+            categoryView.background = com.hippo.drawable.TriangleDrawable(color)
+        } else {
+            drawable.setColor(color)
+        }
+    }
+
     private inner class DownloadAdapter : RecyclerView.Adapter<DownloadHolder>() {
         private val mInflater: LayoutInflater = layoutInflater
         private val mListThumbWidth: Int
@@ -1211,21 +1323,39 @@ class DownloadsScene :
             mList!![position].gid
         }
 
+        override fun getItemViewType(position: Int): Int = if (gridMode) TYPE_GRID else TYPE_LIST
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): DownloadHolder {
-            val holder = DownloadHolder(mInflater.inflate(R.layout.item_download, parent, false))
-            val lp = holder.thumb.layoutParams
-            lp.width = mListThumbWidth
-            lp.height = mListThumbHeight
-            holder.thumb.layoutParams = lp
+            val layoutId = if (viewType == TYPE_GRID) R.layout.item_gallery_grid else R.layout.item_download
+            val holder = DownloadHolder(mInflater.inflate(layoutId, parent, false))
+            if (viewType == TYPE_GRID) {
+                val columnWidth = Settings.thumbSize
+                val textSize = (columnWidth / 14).toFloat()
+                val lp = holder.category.layoutParams
+                lp.width = columnWidth / 5
+                lp.height = (lp.width * 0.75).toInt()
+                holder.category.layoutParams = lp
+                holder.simpleLanguage?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
+                holder.pages?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
+                holder.title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
+                holder.title.maxLines = 2
+            } else {
+                val lp = holder.thumb.layoutParams
+                lp.width = mListThumbWidth
+                lp.height = mListThumbHeight
+                holder.thumb.layoutParams = lp
+            }
             return holder
         }
 
         override fun onBindViewHolder(holder: DownloadHolder, position: Int) {
+            val isGrid = holder.itemViewType == TYPE_GRID
             if (authorViewMode && selectedAuthor == null) {
                 val idx = holder.bindingAdapterPosition
                 if (idx !in authorFolders.indices) return
                 val folder = authorFolders[idx]
                 val cover = folder.cover
+                (holder.thumb as? com.hippo.ehviewer.widget.TileThumb)?.setThumbSize(cover.thumbWidth, cover.thumbHeight)
                 cover.thumb?.let {
                     holder.thumb.load(
                         getThumbKey(cover.gid),
@@ -1233,16 +1363,27 @@ class DownloadsScene :
                         hardware = false,
                     )
                 }
-                holder.title.text = "${folder.displayName} | ${EhUtils.getSuitableTitle(cover)}"
-                holder.uploader.text = getString(R.string.download_author_folder_summary, folder.galleries.size, folder.totalOpens)
-                holder.rating.rating = cover.rating
-                holder.category.text = getString(R.string.download_author_badge)
-                holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
-                bindState(holder, cover, "")
-                holder.state.visibility = View.GONE
-                holder.start.visibility = View.GONE
-                holder.stop.visibility = View.GONE
-                holder.move.visibility = View.GONE
+                if (isGrid) {
+                    holder.title.text = folder.displayName
+                    holder.title.visibility = View.VISIBLE
+                    holder.rating.rating = cover.rating
+                    holder.rating.visibility = View.VISIBLE
+                    holder.pages?.text = "${folder.galleries.size}"
+                    holder.pages?.visibility = View.VISIBLE
+                    holder.simpleLanguage?.text = null
+                    bindGridCategory(holder.category, cover.category)
+                } else {
+                    holder.title.text = "${folder.displayName} | ${EhUtils.getSuitableTitle(cover)}"
+                    holder.uploader?.text = getString(R.string.download_author_folder_summary, folder.galleries.size, folder.totalOpens)
+                    holder.rating.rating = cover.rating
+                    holder.category.text = getString(R.string.download_author_badge)
+                    holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                    bindState(holder, cover, "")
+                    holder.state?.visibility = View.GONE
+                    holder.start?.visibility = View.GONE
+                    holder.stop?.visibility = View.GONE
+                    holder.move?.visibility = View.GONE
+                }
                 ViewCompat.setTransitionName(
                     holder.thumb,
                     TransitionNameFactory.getThumbTransitionName(cover.gid),
@@ -1257,6 +1398,7 @@ class DownloadsScene :
                 return
             }
             val info = mList!![holder.bindingAdapterPosition]
+            (holder.thumb as? com.hippo.ehviewer.widget.TileThumb)?.setThumbSize(info.thumbWidth, info.thumbHeight)
             info.thumb?.let {
                 holder.thumb.load(
                     getThumbKey(info.gid),
@@ -1267,19 +1409,28 @@ class DownloadsScene :
             holder.title.text = EhUtils.getSuitableTitle(info)
             val opens = com.hippo.ehviewer.tags.AuthorIndex.openCount(info.gid)
             val uploader = info.uploader
-            holder.uploader.text = if (uploader.isNullOrBlank()) {
+            holder.uploader?.text = if (uploader.isNullOrBlank()) {
                 getString(R.string.download_opens_only, opens)
             } else {
                 getString(R.string.download_uploader_opens, uploader, opens)
             }
             holder.rating.rating = info.rating
-            val category = holder.category
-            val newCategoryText = EhUtils.getCategory(info.category)
-            if (!newCategoryText.contentEquals(category.text)) {
-                category.text = newCategoryText
-                category.setBackgroundColor(EhUtils.getCategoryColor(info.category))
+            if (isGrid) {
+                holder.title.visibility = View.VISIBLE
+                holder.rating.visibility = View.VISIBLE
+                holder.pages?.text = if (info.pages > 0) "${info.pages}P" else null
+                holder.pages?.visibility = if (info.pages > 0) View.VISIBLE else View.GONE
+                holder.simpleLanguage?.text = info.simpleLanguage
+                bindGridCategory(holder.category, info.category)
+            } else {
+                val category = holder.category
+                val newCategoryText = EhUtils.getCategory(info.category)
+                if (!newCategoryText.contentEquals(category.text)) {
+                    category.text = newCategoryText
+                    category.setBackgroundColor(EhUtils.getCategoryColor(info.category))
+                }
+                bindForState(holder, info)
             }
-            bindForState(holder, info)
 
             // Update transition name
             ViewCompat.setTransitionName(
@@ -1518,6 +1669,8 @@ class DownloadsScene :
         private const val KEY_AUTHOR_SCROLL_STATE = "author_scroll_state"
         private const val LABEL_OFFSET = 2
         private const val PAYLOAD_STATE = 0
+        private const val TYPE_LIST = 0
+        private const val TYPE_GRID = 1
 
         private fun compareAuthor(o1: DownloadInfo, o2: DownloadInfo, title1: String, title2: String, descending: Boolean): Int {
             val a1 = com.hippo.ehviewer.tags.AuthorIndex.authorKey(o1)

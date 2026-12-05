@@ -24,6 +24,15 @@
         android:title="@string/download_author_view"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_grid_mode"
+        android:checkable="true"
+        android:title="@string/download_grid_mode"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_author_sort"
+        android:title="@string/author_sort_by"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_filter"
         android:icon="@drawable/v_filter_dark_x24"
         android:title="@string/download_filter"

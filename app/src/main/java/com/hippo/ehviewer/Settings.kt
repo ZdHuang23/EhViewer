@@ -272,6 +272,13 @@ object Settings {
     private const val KEY_AUTHOR_VIEW_SELECTED_TITLE = "author_view_selected_title"
     private const val KEY_AUTHOR_BLACKLIST = "author_blacklist"
     private const val DEFAULT_AUTHOR_BLACKLIST = "禁漫漢化組\n禁漫汉化组"
+    private const val KEY_DOWNLOAD_GRID_MODE = "download_grid_mode"
+    private const val KEY_SEARCH_ENABLE_ADVANCE = "search_enable_advance"
+    private const val KEY_SEARCH_ADVANCE_FLAGS = "search_advance_flags"
+    private const val KEY_SEARCH_MIN_RATING = "search_min_rating"
+    private const val KEY_SEARCH_PAGE_FROM = "search_page_from"
+    private const val KEY_SEARCH_PAGE_TO = "search_page_to"
+    const val KEY_SEARCH_LANGUAGE_FILTER = "search_language_filter"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -884,4 +891,31 @@ object Settings {
         .map { it.trim().replace(" ", "").lowercase() }
         .filter { it.isNotEmpty() }
         .toSet()
+
+    var downloadGridMode: Boolean
+        get() = getBoolean(KEY_DOWNLOAD_GRID_MODE, false)
+        set(value) = putBoolean(KEY_DOWNLOAD_GRID_MODE, value)
+
+    var searchEnableAdvance: Boolean
+        get() = getBoolean(KEY_SEARCH_ENABLE_ADVANCE, false)
+        set(value) = putBoolean(KEY_SEARCH_ENABLE_ADVANCE, value)
+
+    var searchAdvanceFlags: Int
+        get() = getInt(KEY_SEARCH_ADVANCE_FLAGS, 0)
+        set(value) = putInt(KEY_SEARCH_ADVANCE_FLAGS, value)
+
+    var searchMinRating: Int
+        get() = getInt(KEY_SEARCH_MIN_RATING, -1)
+        set(value) = putInt(KEY_SEARCH_MIN_RATING, value)
+
+    var searchPageFrom: Int
+        get() = getInt(KEY_SEARCH_PAGE_FROM, -1)
+        set(value) = putInt(KEY_SEARCH_PAGE_FROM, value)
+
+    var searchPageTo: Int
+        get() = getInt(KEY_SEARCH_PAGE_TO, -1)
+        set(value) = putInt(KEY_SEARCH_PAGE_TO, value)
+
+    val searchLanguageFilter: Int
+        get() = getString(KEY_SEARCH_LANGUAGE_FILTER, "0")?.toIntOrNull() ?: 0
 }
