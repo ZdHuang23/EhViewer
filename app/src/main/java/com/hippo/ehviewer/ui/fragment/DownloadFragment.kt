@@ -129,7 +129,11 @@ class DownloadFragment : BasePreferenceFragment() {
             builder.setPositiveButton(android.R.string.ok) { _, _ ->
                 Settings.putAuthorBlacklist(builder.text)
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    com.hippo.ehviewer.tags.AuthorIndex.sync(requireContext().applicationContext, forceRebuild = true)
+                    com.hippo.ehviewer.tags.AuthorIndex.sync(
+                        requireContext().applicationContext,
+                        com.hippo.ehviewer.EhDB.allDownloadInfo,
+                        forceRebuild = true,
+                    )
                 }
             }
             builder.setNegativeButton(android.R.string.cancel, null)
