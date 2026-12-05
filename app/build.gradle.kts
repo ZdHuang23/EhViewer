@@ -69,7 +69,7 @@ android {
         buildConfigField("String", "VERSION_CODE", "\"${defaultConfig.versionCode}\"")
         buildConfigField("String", "COMMIT_SHA", "\"$commitSha\"")
         ndk {
-            debugSymbolLevel = "FULL"
+            debugSymbolLevel = if (System.getenv("GITHUB_REF_TYPE") == "tag") "FULL" else "NONE"
         }
     }
 
