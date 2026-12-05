@@ -21,13 +21,17 @@ class TagSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val dao = GalleryTagDatabase.get(applicationContext).tags()
-        if (inputData.getBoolean("seed", false) || prefs.getBoolean("tag_auto_sync", true)) {
+        val refresh = inputData.getBoolean("refresh", false) && runAttemptCount == 0
+        val retry = inputData.getBoolean("retry", false) && runAttemptCount == 0
+        val seed = inputData.getBoolean("seed", false) || prefs.getBoolean("tag_auto_sync", true)
+        if (seed) {
             EhDB.allDownloadInfo.forEach {
                 val token = it.token ?: com.hippo.ehviewer.spider.SpiderDen.getGalleryDownloadDir(it.gid)
                     ?.findFile(com.hippo.ehviewer.spider.SpiderQueen.SPIDER_INFO_FILENAME)
                     ?.let { file -> com.hippo.ehviewer.spider.readFromUniFile(file)?.token }
-                dao.seed(it.gid, token, inputData.getBoolean("refresh", false) && runAttemptCount == 0, inputData.getBoolean("retry", false) && runAttemptCount == 0)
+                dao.seed(it.gid, token, refresh, retry)
             }
+            AuthorIndex.sync(applicationContext, EhDB.allDownloadInfo, forceRebuild = refresh)
         }
         var batches = 0
         while (!prefs.getBoolean("tag_sync_paused", false)) {

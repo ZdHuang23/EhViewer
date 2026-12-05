@@ -1169,12 +1169,16 @@ class DownloadsScene :
                         hardware = false,
                     )
                 }
-                holder.title.text = folder.displayName
+                holder.title.text = "${folder.displayName} | ${EhUtils.getSuitableTitle(cover)}"
                 holder.uploader.text = getString(R.string.download_author_folder_summary, folder.galleries.size, folder.totalOpens)
                 holder.rating.rating = cover.rating
                 holder.category.text = getString(R.string.download_author_badge)
                 holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
-                bindState(holder, cover, EhUtils.getSuitableTitle(cover))
+                bindState(holder, cover, "")
+                holder.state.visibility = View.GONE
+                holder.start.visibility = View.GONE
+                holder.stop.visibility = View.GONE
+                holder.move.visibility = View.GONE
                 ViewCompat.setTransitionName(
                     holder.thumb,
                     TransitionNameFactory.getThumbTransitionName(cover.gid),
