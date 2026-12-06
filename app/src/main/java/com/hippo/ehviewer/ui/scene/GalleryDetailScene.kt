@@ -1349,14 +1349,25 @@ class GalleryDetailScene :
         if (context == null || uploader == null) {
             return
         }
+        val followed = Settings.isUploaderFollowed(uploader)
+        val followLabel = getString(if (followed) R.string.unfollow_uploader else R.string.follow_uploader)
+        val blockLabel = getString(R.string.filter_the_uploader, uploader)
         AlertDialog.Builder(context)
-            .setMessage(getString(R.string.filter_the_uploader, uploader))
-            .setPositiveButton(android.R.string.ok) { _: DialogInterface?, _: Int ->
-                val filter = Filter()
-                filter.mode = EhFilter.MODE_UPLOADER
-                filter.text = uploader
-                EhFilter.addFilter(filter)
-                showTip(R.string.filter_added, LENGTH_SHORT)
+            .setTitle(uploader)
+            .setItems(arrayOf(followLabel, blockLabel)) { _, which ->
+                if (which == 0) {
+                    val nowFollowed = Settings.toggleFollowUploader(uploader)
+                    showTip(
+                        getString(if (nowFollowed) R.string.uploader_followed else R.string.uploader_unfollowed, uploader),
+                        LENGTH_SHORT,
+                    )
+                } else {
+                    val filter = Filter()
+                    filter.mode = EhFilter.MODE_UPLOADER
+                    filter.text = uploader
+                    EhFilter.addFilter(filter)
+                    showTip(R.string.filter_added, LENGTH_SHORT)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

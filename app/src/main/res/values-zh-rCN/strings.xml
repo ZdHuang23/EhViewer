@@ -752,6 +752,10 @@
     <string name="download_views_title">视图模式</string>
     <string name="download_views_reset">恢复普通列表</string>
     <string name="download_view_invalid_combo">不支持该视图组合：仅支持单选视图，或 原作 + 角色 叠加</string>
+    <string name="follow_uploader">关注上传者</string>
+    <string name="unfollow_uploader">取消关注上传者</string>
+    <string name="uploader_followed">已关注 %1$s</string>
+    <string name="uploader_unfollowed">已取消关注 %1$s</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>

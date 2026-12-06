@@ -1028,4 +1028,27 @@ object Settings {
     var uploaderViewSelectedTitle: String?
         get() = getString(KEY_UPLOADER_VIEW_SELECTED_TITLE, null)
         set(value) = putString(KEY_UPLOADER_VIEW_SELECTED_TITLE, value)
+
+    fun isUploaderFollowed(name: String): Boolean = getFollowedUploaders()
+        .any { it.second && it.first.equals(name.trim(), ignoreCase = true) }
+
+    fun toggleFollowUploader(name: String): Boolean {
+        val trimmed = name.trim()
+        val list = getFollowedUploaders().toMutableList()
+        val idx = list.indexOfFirst { it.first.equals(trimmed, ignoreCase = true) }
+        val nowFollowed = if (idx >= 0) {
+            val next = !list[idx].second
+            if (next) {
+                list[idx] = trimmed to true
+            } else {
+                list.removeAt(idx)
+            }
+            next
+        } else {
+            list.add(0, trimmed to true)
+            true
+        }
+        putFollowedUploaders(list)
+        return nowFollowed
+    }
 }

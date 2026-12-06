@@ -822,6 +822,10 @@
     <string name="download_views_title">Views</string>
     <string name="download_views_reset">Normal list</string>
     <string name="download_view_invalid_combo">Unsupported view combination: select one view or Parody + Character</string>
+    <string name="follow_uploader">Follow uploader</string>
+    <string name="unfollow_uploader">Unfollow uploader</string>
+    <string name="uploader_followed">Followed %1$s</string>
+    <string name="uploader_unfollowed">Unfollowed %1$s</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>
