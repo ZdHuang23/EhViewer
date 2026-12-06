@@ -260,10 +260,23 @@ data class ListUrlBuilder(
             val langFilter = com.hippo.ehviewer.Settings.searchLanguageFilter
             val hasLangTag = baseKeyword.contains("l:", ignoreCase = true) ||
                 baseKeyword.contains("language:", ignoreCase = true)
-            val effectiveKeyword = if (langFilter == 1 && !hasLangTag) {
+            val withLangKeyword = if (langFilter == 1 && !hasLangTag) {
                 if (baseKeyword.isEmpty()) "l:chinese$" else "$baseKeyword l:chinese$"
             } else {
                 baseKeyword
+            }
+            val blockTerms = com.hippo.ehviewer.Settings.enabledSearchBlockTerms()
+                .filter { term -> term.all { it.code < 128 } }
+            val extraExcludes = blockTerms.mapNotNull { term ->
+                val expr = if (term.contains(':') || term.endsWith('$')) "-$term" else "-\"$term\""
+                if (withLangKeyword.contains(term, ignoreCase = true)) null else expr
+            }
+            val effectiveKeyword = if (extraExcludes.isEmpty()) {
+                withLangKeyword
+            } else if (withLangKeyword.isEmpty()) {
+                extraExcludes.joinToString(" ")
+            } else {
+                "$withLangKeyword ${extraExcludes.joinToString(" ")}"
             }
             if (effectiveKeyword.isNotEmpty()) {
                 ub.addQuery("f_search", encodeUTF8(effectiveKeyword))

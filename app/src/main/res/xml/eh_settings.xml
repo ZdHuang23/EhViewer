@@ -136,6 +136,12 @@
         app:iconSpaceReserved="false"
         app:useSimpleSummaryProvider="true" />
 
+    <Preference
+        android:key="search_tag_blocklist"
+        android:summary="@string/search_tag_blocklist_summary"
+        android:title="@string/search_tag_blocklist"
+        app:iconSpaceReserved="false" />
+
     <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="show_gallery_pages"

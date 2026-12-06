@@ -790,6 +790,12 @@
     <string name="download_character_view">Character view</string>
     <string name="download_parody_unknown">Original / No Parody</string>
     <string name="download_character_unknown">No Character</string>
+    <string name="download_starred_only">Starred only</string>
+    <string name="download_sort_similarity">Series / similarity clustering</string>
+    <string name="search_tag_blocklist">Search tag blocklist</string>
+    <string name="search_tag_blocklist_summary">Manage toggleable tag/keyword block rules for global search</string>
+    <string name="search_tag_blocklist_hint">Add tag or keyword (e.g. futanari or 扶她)</string>
+    <string name="search_tag_blocklist_add">Add</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>

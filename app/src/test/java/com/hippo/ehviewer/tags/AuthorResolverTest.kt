@@ -135,4 +135,45 @@ class AuthorResolverTest {
         assertEquals(3L, AuthorIndex.selectCover(listOf(unrated1, ratedLow, ratedHigh)).gid)
         assertEquals(1L, AuthorIndex.selectCover(listOf(unrated1, unrated2)).gid)
     }
+
+    @Test fun similarityClusteringGroupsSeriesAndVersionsAdjacent() {
+        val g1 = DownloadInfo().apply {
+            gid = 101
+            title = "[Circle A] Blue Sky Story Vol.1 [Chinese]"
+            time = 1000L
+        }
+        val other = DownloadInfo().apply {
+            gid = 102
+            title = "[Circle B] Completely Different Work"
+            time = 2000L
+        }
+        val g2 = DownloadInfo().apply {
+            gid = 103
+            title = "[Circle A] Blue Sky Story Vol.2 [Digital]"
+            time = 3000L
+        }
+        val clustered = AuthorIndex.clusterBySimilarity(listOf(g1, other, g2))
+        val idx1 = clustered.indexOfFirst { it.gid == 101L }
+        val idx2 = clustered.indexOfFirst { it.gid == 103L }
+        assertEquals(1, kotlin.math.abs(idx1 - idx2))
+    }
+
+    @Test fun weightedScoreBalancesQualityOverExcessiveQuantity() {
+        val highQualityFew = (1..3).map {
+            DownloadInfo().apply {
+                gid = it.toLong()
+                rating = 4.9f
+            }
+        }
+        val lowQualityMany = (10..50).map {
+            DownloadInfo().apply {
+                gid = it.toLong()
+                rating = 1.5f
+            }
+        }
+        assertEquals(
+            true,
+            AuthorIndex.weightedScore(highQualityFew) > AuthorIndex.weightedScore(lowQualityMany),
+        )
+    }
 }

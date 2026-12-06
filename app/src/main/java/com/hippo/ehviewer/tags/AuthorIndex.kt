@@ -29,6 +29,7 @@ object AuthorIndex {
 
     private val authors = ConcurrentHashMap<Long, GalleryAuthor>()
     private val openCounts = ConcurrentHashMap<Long, Int>()
+    private val starredGids = ConcurrentHashMap<Long, Boolean>()
     private val parodies = ConcurrentHashMap<Long, List<String>>()
     private val characters = ConcurrentHashMap<Long, List<String>>()
     private val lookup = AuthorResolver.TagLookup { prefix, candidate -> EhTagDatabase.findCanonicalTag(prefix, candidate) }
@@ -60,6 +61,15 @@ object AuthorIndex {
 
     fun openCount(gid: Long): Int = openCounts[gid] ?: 0
 
+    fun isStarred(gid: Long): Boolean = starredGids[gid] == true
+
+    suspend fun toggleStar(context: Context, gid: Long): Boolean {
+        val next = !isStarred(gid)
+        starredGids[gid] = next
+        GalleryTagDatabase.get(context).stats().setStarred(gid, next)
+        return next
+    }
+
     suspend fun recordOpen(context: Context, gid: Long) {
         if (gid <= 0) return
         val next = GalleryTagDatabase.get(context).stats().recordOpen(gid)
@@ -82,6 +92,7 @@ object AuthorIndex {
         val db = GalleryTagDatabase.get(context)
         for (stat in db.stats().all()) {
             openCounts[stat.gid] = stat.openCount
+            starredGids[stat.gid] = stat.starred
         }
         val existing = if (forceRebuild) emptyMap() else db.authors().all().associateBy { it.gid }
         authors.putAll(existing)
@@ -126,10 +137,87 @@ object AuthorIndex {
     }
 
     fun weightedScore(galleries: List<DownloadInfo>): Double {
+        val starCount = galleries.count { isStarred(it.gid) }
         val rated = galleries.filter { it.rating >= 0f }
         val avgRating = if (rated.isNotEmpty()) rated.sumOf { it.rating.toDouble() } / rated.size else 0.0
         val totalOpens = galleries.sumOf { openCount(it.gid) }
-        return avgRating * ln(1.0 + galleries.size) + ln(1.0 + totalOpens) * 1.5
+        return starCount * 50.0 +
+            avgRating * 6.0 +
+            ln(1.0 + totalOpens) * 4.0 +
+            ln(1.0 + galleries.size.coerceAtMost(20)) * 3.0
+    }
+
+    fun normalizeSeriesKey(title: String): String {
+        var s = title
+            .replace(Regex("\\[[^\\[\\]]*]"), " ")
+            .replace(Regex("\\([^()]*\\)"), " ")
+            .replace(Regex("\\{[^{}]*}"), " ")
+            .replace(Regex("【[^【】]*】"), " ")
+            .replace(Regex("（[^（）]*）"), " ")
+        s = s.replace(
+            Regex("(?:第\\s*\\d+\\s*[話话章巻卷部回]|vol\\.?\\s*\\d+|ch\\.?\\s*\\d+|part\\s*\\d+|v\\d+(?:\\.\\d+)?|[上中下]巻?|[前后]編|[前后]篇|\\d+\\s*[-~〜]\\s*\\d+|\\s+\\d+)\\s*$", RegexOption.IGNORE_CASE),
+            "",
+        )
+        return s.replace(Regex("[\\s\\p{Punct}]+"), " ").trim().lowercase()
+    }
+
+    private fun diceSimilarity(a: String, b: String): Double {
+        if (a == b) return 1.0
+        if (a.length < 2 || b.length < 2) return 0.0
+        val bigramsA = HashMap<String, Int>()
+        for (i in 0 until a.length - 1) {
+            val bg = a.substring(i, i + 2)
+            bigramsA[bg] = (bigramsA[bg] ?: 0) + 1
+        }
+        var intersection = 0
+        for (i in 0 until b.length - 1) {
+            val bg = b.substring(i, i + 2)
+            val count = bigramsA[bg] ?: 0
+            if (count > 0) {
+                intersection++
+                bigramsA[bg] = count - 1
+            }
+        }
+        return (2.0 * intersection) / ((a.length - 1) + (b.length - 1))
+    }
+
+    fun clusterBySimilarity(galleries: List<DownloadInfo>): List<DownloadInfo> {
+        if (galleries.size <= 1) return galleries
+        val keyed = galleries.map { info ->
+            val rawTitle = com.hippo.ehviewer.client.EhUtils.getSuitableTitle(info)
+            val key = normalizeSeriesKey(rawTitle).ifEmpty { rawTitle.lowercase() }
+            Triple(info, rawTitle, key)
+        }
+        val exactGroups = LinkedHashMap<String, MutableList<Triple<DownloadInfo, String, String>>>()
+        for (item in keyed) {
+            exactGroups.getOrPut(item.third) { ArrayList() }.add(item)
+        }
+        val clusters = ArrayList<Pair<String, MutableList<Triple<DownloadInfo, String, String>>>>()
+        for ((key, items) in exactGroups) {
+            var merged = false
+            if (key.length >= 4) {
+                for (cluster in clusters) {
+                    val rep = cluster.first
+                    if (rep.length >= 4 && diceSimilarity(key, rep) >= 0.72) {
+                        cluster.second.addAll(items)
+                        merged = true
+                        break
+                    }
+                }
+            }
+            if (!merged) {
+                clusters.add(key to items.toMutableList())
+            }
+        }
+        clusters.sortByDescending { (_, items) -> items.maxOf { it.first.time } }
+        val result = ArrayList<DownloadInfo>(galleries.size)
+        for ((_, items) in clusters) {
+            items.sortBy { it.second.lowercase() }
+            for (item in items) {
+                result.add(item.first)
+            }
+        }
+        return result
     }
 
     fun groupFolders(

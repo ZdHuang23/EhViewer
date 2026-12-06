@@ -43,6 +43,7 @@ data class GalleryStats(
     @PrimaryKey val gid: Long,
     val openCount: Int = 0,
     val lastOpenedAt: Long = 0,
+    val starred: Boolean = false,
 )
 
 @Dao
@@ -139,13 +140,20 @@ abstract class GalleryStatsDao {
 
     @Transaction
     open suspend fun recordOpen(gid: Long, now: Long = System.currentTimeMillis()): Int {
-        val next = (get(gid)?.openCount ?: 0) + 1
-        put(GalleryStats(gid, next, now))
+        val old = get(gid)
+        val next = (old?.openCount ?: 0) + 1
+        put(GalleryStats(gid, next, now, old?.starred ?: false))
         return next
+    }
+
+    @Transaction
+    open suspend fun setStarred(gid: Long, starred: Boolean) {
+        val old = get(gid)
+        put(GalleryStats(gid, old?.openCount ?: 0, old?.lastOpenedAt ?: 0L, starred))
     }
 }
 
-@Database(entities = [TagSync::class, GalleryTag::class, GalleryAuthor::class, GalleryStats::class], version = 2, exportSchema = true)
+@Database(entities = [TagSync::class, GalleryTag::class, GalleryAuthor::class, GalleryStats::class], version = 3, exportSchema = true)
 abstract class GalleryTagDatabase : RoomDatabase() {
     abstract fun tags(): GalleryTagDao
     abstract fun authors(): GalleryAuthorDao
@@ -164,10 +172,16 @@ abstract class GalleryTagDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `gallery_stats` ADD COLUMN `starred` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var instance: GalleryTagDatabase? = null
         fun get(context: Context): GalleryTagDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, GalleryTagDatabase::class.java, "eh_tags.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { instance = it }
         }

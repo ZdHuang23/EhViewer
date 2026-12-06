@@ -286,6 +286,8 @@ object Settings {
     private const val KEY_PARODY_VIEW_SELECTED_TITLE = "parody_view_selected_title"
     private const val KEY_CHARACTER_VIEW_SELECTED = "character_view_selected"
     private const val KEY_CHARACTER_VIEW_SELECTED_TITLE = "character_view_selected_title"
+    private const val KEY_SEARCH_TAG_BLOCKLIST = "search_tag_blocklist"
+    private const val DEFAULT_SEARCH_TAG_BLOCKLIST = "0|扶她"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -952,4 +954,33 @@ object Settings {
     var characterViewSelectedTitle: String?
         get() = getString(KEY_CHARACTER_VIEW_SELECTED_TITLE, null)
         set(value) = putString(KEY_CHARACTER_VIEW_SELECTED_TITLE, value)
+
+    fun getSearchBlockRules(): List<Pair<String, Boolean>> {
+        val raw = getString(KEY_SEARCH_TAG_BLOCKLIST, DEFAULT_SEARCH_TAG_BLOCKLIST) ?: DEFAULT_SEARCH_TAG_BLOCKLIST
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val idx = line.indexOf('|')
+                if (idx == 1 && (line[0] == '0' || line[0] == '1')) {
+                    val term = line.substring(2).trim()
+                    if (term.isNotEmpty()) term to (line[0] == '1') else null
+                } else {
+                    line to true
+                }
+            }
+            .toList()
+    }
+
+    fun putSearchBlockRules(rules: List<Pair<String, Boolean>>) {
+        val serialized = rules
+            .filter { it.first.isNotBlank() }
+            .joinToString("\n") { (term, enabled) -> "${if (enabled) "1" else "0"}|${term.trim()}" }
+        putString(KEY_SEARCH_TAG_BLOCKLIST, serialized)
+    }
+
+    fun enabledSearchBlockTerms(): List<String> = getSearchBlockRules()
+        .filter { it.second }
+        .map { it.first.trim().lowercase() }
+        .filter { it.isNotEmpty() }
 }

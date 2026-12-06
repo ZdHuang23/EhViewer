@@ -114,6 +114,7 @@ class DownloadsScene :
     private var mSort = Settings.defaultSortingMethod
     private var authorSort = Settings.authorViewSort
     private var gridMode = Settings.downloadGridMode
+    private var starredOnly = false
     private var mListDecoration: MarginItemDecoration? = null
     private var mGridDecoration: MarginItemDecoration? = null
     private var tagMatches: Set<Long>? = null
@@ -247,8 +248,13 @@ class DownloadsScene :
             val sel = selectedCharacter!!
             mList = mList!!.filter { matchesTagKey(com.hippo.ehviewer.tags.AuthorIndex.characterKeys(it.gid), sel) }.toMutableList()
         }
+        if (starredOnly) {
+            mList = mList!!.filter { com.hippo.ehviewer.tags.AuthorIndex.isStarred(it.gid) }.toMutableList()
+        }
         if (mSort == 10) {
             mList = ArrayList(mList!!.shuffled())
+        } else if (mSort == 16) {
+            mList = com.hippo.ehviewer.tags.AuthorIndex.clusterBySimilarity(mList!!).toMutableList()
         } else {
             mList!!.sortWith { o1, o2 ->
                 val title1 = EhUtils.getSuitableTitle(o1)
@@ -450,6 +456,7 @@ class DownloadsScene :
         setMenuItemChecked(R.id.action_parody_view, parodyViewMode)
         setMenuItemChecked(R.id.action_character_view, characterViewMode)
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
+        setMenuItemChecked(R.id.action_starred_only, starredOnly)
         setMenuItemVisible(R.id.action_author_sort, isFolderLevel())
     }
 
@@ -597,6 +604,13 @@ class DownloadsScene :
                 item.isChecked = gridMode
                 applyLayoutMode()
                 mAdapter?.notifyDataSetChanged()
+                return true
+            }
+            R.id.action_starred_only -> {
+                starredOnly = !starredOnly
+                item.isChecked = starredOnly
+                updateForLabel()
+                updateView()
                 return true
             }
             R.id.action_author_sort -> {
@@ -1349,10 +1363,12 @@ class DownloadsScene :
         val speed: TextView? = itemView.findViewById(R.id.speed)
         val pages: TextView? = itemView.findViewById(R.id.pages)
         val simpleLanguage: TextView? = itemView.findViewById(R.id.simple_language)
+        val star: ImageView? = itemView.findViewById(R.id.star)
 
         init {
             // TODO cancel on click listener when select items
             thumb.setOnClickListener(this)
+            star?.setOnClickListener(this)
             start?.setOnClickListener(this)
             stop?.setOnClickListener(this)
             move?.setOnTouchListener(this)
@@ -1390,7 +1406,19 @@ class DownloadsScene :
             if (index < 0 || index >= size) {
                 return
             }
-            if (thumb === v) {
+            if (star === v) {
+                val info = list[index]
+                lifecycleScope.launchUI {
+                    val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.hippo.ehviewer.tags.AuthorIndex.toggleStar(context.applicationContext, info.gid)
+                    }
+                    bindStar(star, next)
+                    if (starredOnly) {
+                        updateForLabel()
+                        updateView()
+                    }
+                }
+            } else if (thumb === v) {
                 val args = Bundle()
                 args.putString(
                     GalleryDetailScene.KEY_ACTION,
@@ -1416,6 +1444,16 @@ class DownloadsScene :
                 mItemTouchHelper!!.startDrag(this)
             }
             return false
+        }
+    }
+
+    private fun bindStar(starView: ImageView?, starred: Boolean) {
+        starView ?: return
+        starView.setImageResource(if (starred) R.drawable.v_star_x16 else R.drawable.v_star_outline_x16)
+        if (starred) {
+            starView.setColorFilter(android.graphics.Color.parseColor("#FFFFD54F"))
+        } else {
+            starView.clearColorFilter()
         }
     }
 
@@ -1480,6 +1518,7 @@ class DownloadsScene :
         override fun onBindViewHolder(holder: DownloadHolder, position: Int) {
             val isGrid = holder.itemViewType == TYPE_GRID
             if (isFolderLevel()) {
+                holder.star?.visibility = View.GONE
                 val idx = holder.bindingAdapterPosition
                 if (idx !in authorFolders.indices) return
                 val folder = authorFolders[idx]
@@ -1554,6 +1593,8 @@ class DownloadsScene :
                 return
             }
             val info = mList!![holder.bindingAdapterPosition]
+            holder.star?.visibility = View.VISIBLE
+            bindStar(holder.star, com.hippo.ehviewer.tags.AuthorIndex.isStarred(info.gid))
             (holder.thumb as? com.hippo.ehviewer.widget.TileThumb)?.setThumbSize(info.thumbWidth, info.thumbHeight)
             info.thumb?.let {
                 holder.thumb.load(

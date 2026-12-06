@@ -174,10 +174,12 @@ object EhEngine {
                 allowedCategory != EhUtils.NONE &&
                 allowedCategory != EhUtils.ALL_CATEGORY
             val langFilter = Settings.searchLanguageFilter
+            val blockTerms = Settings.enabledSearchBlockTerms()
             list.removeAll {
                 (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
                     (langFilter == 1 && it.simpleLanguage != "ZH") ||
                     (langFilter == 2 && it.simpleLanguage != "ZH" && it.simpleLanguage != "JA" && !it.simpleLanguage.isNullOrBlank()) ||
+                    matchesSearchBlocklist(it, blockTerms) ||
                     !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
             }
         }
@@ -195,7 +197,8 @@ object EhEngine {
                 hasRated = true
             }
         }
-        val needApi = filter && sEhFilter.needTags() && !hasTags || Settings.showGalleryPages && !hasPages || hasRated
+        val blockTerms = if (filter) Settings.enabledSearchBlockTerms() else emptyList()
+        val needApi = filter && (sEhFilter.needTags() || blockTerms.isNotEmpty()) && !hasTags || Settings.showGalleryPages && !hasPages || hasRated
         if (needApi) {
             fillGalleryListByApi(list, url)
         }
@@ -204,8 +207,34 @@ object EhEngine {
         if (filter) {
             // Thumbnail mode need filter uploader again
             list.removeAll {
-                !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
+                matchesSearchBlocklist(it, blockTerms) ||
+                    !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
             }
+        }
+    }
+
+    private fun matchesSearchBlocklist(gi: GalleryInfo, blockTerms: List<String>): Boolean {
+        if (blockTerms.isEmpty()) return false
+        val title = gi.title.orEmpty()
+        val titleJpn = gi.titleJpn.orEmpty()
+        val tags = gi.simpleTags
+        val translatable = EhTagDatabase.isInitialized()
+        return blockTerms.any { term ->
+            title.contains(term, ignoreCase = true) ||
+                titleJpn.contains(term, ignoreCase = true) ||
+                (tags != null && tags.any { raw ->
+                    if (raw.contains(term, ignoreCase = true)) {
+                        true
+                    } else if (translatable) {
+                        val ns = raw.substringBefore(':', "")
+                        val tagName = raw.substringAfter(':')
+                        val prefix = EhTagDatabase.namespaceToPrefix(ns)
+                        val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
+                        trans?.contains(term, ignoreCase = true) == true
+                    } else {
+                        false
+                    }
+                })
         }
     }
 
