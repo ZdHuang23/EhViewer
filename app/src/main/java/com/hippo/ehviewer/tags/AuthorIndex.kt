@@ -192,18 +192,26 @@ object AuthorIndex {
         return sortFolders(folders, sortMode)
     }
 
+    private val bracketSquareRegex = Regex("\\[[^\\[\\]]*]")
+    private val bracketParenRegex = Regex("\\([^()]*\\)")
+    private val bracketCurlyRegex = Regex("\\{[^{}]*}")
+    private val bracketCjkSquareRegex = Regex("【[^【】]*】")
+    private val bracketCjkParenRegex = Regex("（[^（）]*）")
+    private val seriesSuffixRegex = Regex(
+        "(?:第\\s*\\d+\\s*[話话章巻卷部回]|vol\\.?\\s*\\d+|ch\\.?\\s*\\d+|part\\s*\\d+|v\\d+(?:\\.\\d+)?|[上中下]巻?|[前后]編|[前后]篇|\\d+\\s*[-~〜]\\s*\\d+|\\s+\\d+)\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val whitespacePunctRegex = Regex("[\\s\\p{P}\\p{S}]+")
+
     fun normalizeSeriesKey(title: String): String {
         var s = title
-            .replace(Regex("\\[[^\\[\\]]*]"), " ")
-            .replace(Regex("\\([^()]*\\)"), " ")
-            .replace(Regex("\\{[^{}]*}"), " ")
-            .replace(Regex("【[^【】]*】"), " ")
-            .replace(Regex("（[^（）]*）"), " ")
-        s = s.replace(
-            Regex("(?:第\\s*\\d+\\s*[話话章巻卷部回]|vol\\.?\\s*\\d+|ch\\.?\\s*\\d+|part\\s*\\d+|v\\d+(?:\\.\\d+)?|[上中下]巻?|[前后]編|[前后]篇|\\d+\\s*[-~〜]\\s*\\d+|\\s+\\d+)\\s*$", RegexOption.IGNORE_CASE),
-            "",
-        )
-        return s.replace(Regex("[\\s\\p{Punct}]+"), " ").trim().lowercase()
+            .replace(bracketSquareRegex, " ")
+            .replace(bracketParenRegex, " ")
+            .replace(bracketCurlyRegex, " ")
+            .replace(bracketCjkSquareRegex, " ")
+            .replace(bracketCjkParenRegex, " ")
+        s = s.replace(seriesSuffixRegex, "")
+        return s.replace(whitespacePunctRegex, " ").trim().lowercase()
     }
 
     private fun diceSimilarity(a: String, b: String): Double {
