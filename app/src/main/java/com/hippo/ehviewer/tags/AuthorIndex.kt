@@ -192,16 +192,18 @@ object AuthorIndex {
         return sortFolders(folders, sortMode)
     }
 
-    private val bracketSquareRegex = Regex("\\[[^\\[\\]]*]")
-    private val bracketParenRegex = Regex("\\([^()]*\\)")
-    private val bracketCurlyRegex = Regex("\\{[^{}]*}")
-    private val bracketCjkSquareRegex = Regex("【[^【】]*】")
-    private val bracketCjkParenRegex = Regex("（[^（）]*）")
-    private val seriesSuffixRegex = Regex(
-        "(?:第\\s*\\d+\\s*[話话章巻卷部回]|vol\\.?\\s*\\d+|ch\\.?\\s*\\d+|part\\s*\\d+|v\\d+(?:\\.\\d+)?|[上中下]巻?|[前后]編|[前后]篇|\\d+\\s*[-~〜]\\s*\\d+|\\s+\\d+)\\s*$",
-        RegexOption.IGNORE_CASE,
-    )
-    private val whitespacePunctRegex = Regex("[\\s\\p{P}\\p{S}]+")
+    private val bracketSquareRegex by lazy { Regex("\\[[^\\[\\]]*\\]") }
+    private val bracketParenRegex by lazy { Regex("\\([^()]*\\)") }
+    private val bracketCurlyRegex by lazy { Regex("\\{[^\\{\\}]*\\}") }
+    private val bracketCjkSquareRegex by lazy { Regex("【[^【】]*】") }
+    private val bracketCjkParenRegex by lazy { Regex("（[^（）]*）") }
+    private val seriesSuffixRegex by lazy {
+        Regex(
+            "(?:第\\s*\\d+\\s*[話话章巻卷部回]|vol\\.?\\s*\\d+|ch\\.?\\s*\\d+|part\\s*\\d+|v\\d+(?:\\.\\d+)?|[上中下]巻?|[前后]編|[前后]篇|\\d+\\s*[-~〜]\\s*\\d+|\\s+\\d+)\\s*$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val whitespacePunctRegex by lazy { Regex("[\\s\\p{P}\\p{S}]+") }
 
     fun normalizeSeriesKey(title: String): String {
         var s = title
