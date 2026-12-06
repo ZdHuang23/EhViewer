@@ -25,10 +25,10 @@ class ListUrlBuilderBlockTest {
             simpleLanguage = "EN"
             simpleTags = arrayOf("language:english")
         }
-        assertFalse(EhEngine.matchesLanguageFilter(taggedZh, 1))
-        assertTrue(EhEngine.matchesLanguageFilter(taggedEn, 1))
-        assertTrue(EhEngine.matchesLanguageFilter(taggedEn, 2))
-        assertFalse(EhEngine.matchesLanguageFilter(taggedZh, 2))
+        assertFalse(SearchFilterUtils.matchesLanguageFilter(taggedZh, 1))
+        assertTrue(SearchFilterUtils.matchesLanguageFilter(taggedEn, 1))
+        assertTrue(SearchFilterUtils.matchesLanguageFilter(taggedEn, 2))
+        assertFalse(SearchFilterUtils.matchesLanguageFilter(taggedZh, 2))
     }
 
     @Test fun matchesSearchBlocklistMatchesTitleAndTags() {
@@ -36,8 +36,8 @@ class ListUrlBuilderBlockTest {
             title = "Sample Gallery"
             simpleTags = arrayOf("female:futanari")
         }
-        assertTrue(EhEngine.matchesSearchBlocklist(gi, listOf("futanari")))
-        assertTrue(EhEngine.matchesSearchBlocklist(gi, listOf("sample")))
-        assertFalse(EhEngine.matchesSearchBlocklist(gi, listOf("yaoi")))
+        assertTrue(SearchFilterUtils.matchesSearchBlocklist(gi, listOf("futanari"), translatable = false))
+        assertTrue(SearchFilterUtils.matchesSearchBlocklist(gi, listOf("sample"), translatable = false))
+        assertFalse(SearchFilterUtils.matchesSearchBlocklist(gi, listOf("yaoi"), translatable = false))
     }
 }

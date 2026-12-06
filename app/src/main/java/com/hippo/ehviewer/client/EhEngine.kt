@@ -178,7 +178,7 @@ object EhEngine {
                 allowedCategory != EhUtils.ALL_CATEGORY
             list.removeAll {
                 (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
-                    matchesSearchBlocklist(it, blockTerms) ||
+                    SearchFilterUtils.matchesSearchBlocklist(it, blockTerms) ||
                     !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
             }
         }
@@ -211,43 +211,10 @@ object EhEngine {
         if (filter) {
             // Thumbnail mode need filter uploader again
             list.removeAll {
-                matchesLanguageFilter(it, langFilter) ||
-                    matchesSearchBlocklist(it, blockTerms) ||
+                SearchFilterUtils.matchesLanguageFilter(it, langFilter) ||
+                    SearchFilterUtils.matchesSearchBlocklist(it, blockTerms) ||
                     !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
             }
-        }
-    }
-
-    internal fun matchesLanguageFilter(gi: GalleryInfo, langFilter: Int): Boolean = when (langFilter) {
-        1 -> gi.simpleLanguage != "ZH" && gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) } != true
-        2 -> gi.simpleLanguage != "ZH" && gi.simpleLanguage != "JA" && !gi.simpleLanguage.isNullOrBlank() &&
-            gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) || it.equals("language:japanese", ignoreCase = true) } != true
-        else -> false
-    }
-
-    internal fun matchesSearchBlocklist(gi: GalleryInfo, blockTerms: List<String>): Boolean {
-        if (blockTerms.isEmpty()) return false
-        val title = gi.title.orEmpty()
-        val titleJpn = gi.titleJpn.orEmpty()
-        val tags = gi.simpleTags
-        val translatable = EhTagDatabase.isInitialized()
-        return blockTerms.any { term ->
-            if (title.contains(term, ignoreCase = true) || titleJpn.contains(term, ignoreCase = true)) {
-                return@any true
-            }
-            tags?.any { raw ->
-                if (raw.contains(term, ignoreCase = true)) {
-                    true
-                } else if (translatable) {
-                    val ns = raw.substringBefore(':', "")
-                    val tagName = raw.substringAfter(':')
-                    val prefix = EhTagDatabase.namespaceToPrefix(ns)
-                    val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
-                    trans?.contains(term, ignoreCase = true) == true
-                } else {
-                    false
-                }
-            } == true
         }
     }
 
@@ -836,5 +803,43 @@ object EhEngine {
         val parser = if (sha1) GalleryMultiPageViewerParser::parseSha1 else GalleryMultiPageViewerParser::parsePToken
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(parser)
+    }
+}
+
+internal object SearchFilterUtils {
+    fun matchesLanguageFilter(gi: GalleryInfo, langFilter: Int): Boolean = when (langFilter) {
+        1 -> gi.simpleLanguage != "ZH" && gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) } != true
+        2 -> gi.simpleLanguage != "ZH" && gi.simpleLanguage != "JA" && !gi.simpleLanguage.isNullOrBlank() &&
+            gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) || it.equals("language:japanese", ignoreCase = true) } != true
+        else -> false
+    }
+
+    fun matchesSearchBlocklist(
+        gi: GalleryInfo,
+        blockTerms: List<String>,
+        translatable: Boolean = EhTagDatabase.isInitialized(),
+    ): Boolean {
+        if (blockTerms.isEmpty()) return false
+        val title = gi.title.orEmpty()
+        val titleJpn = gi.titleJpn.orEmpty()
+        val tags = gi.simpleTags
+        return blockTerms.any { term ->
+            if (title.contains(term, ignoreCase = true) || titleJpn.contains(term, ignoreCase = true)) {
+                return@any true
+            }
+            tags?.any { raw ->
+                if (raw.contains(term, ignoreCase = true)) {
+                    true
+                } else if (translatable) {
+                    val ns = raw.substringBefore(':', "")
+                    val tagName = raw.substringAfter(':')
+                    val prefix = EhTagDatabase.namespaceToPrefix(ns)
+                    val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
+                    trans?.contains(term, ignoreCase = true) == true
+                } else {
+                    false
+                }
+            } == true
+        }
     }
 }
