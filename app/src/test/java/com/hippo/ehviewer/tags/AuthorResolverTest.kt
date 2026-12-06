@@ -152,7 +152,7 @@ class AuthorResolverTest {
             title = "[Circle A] Blue Sky Story Vol.2 [Digital]"
             time = 3000L
         }
-        val clustered = AuthorIndex.clusterBySimilarity(listOf(g1, other, g2))
+        val clustered = AuthorIndex.clusterBySimilarity(listOf(g1, other, g2)) { it.title.orEmpty() }
         val idx1 = clustered.indexOfFirst { it.gid == 101L }
         val idx2 = clustered.indexOfFirst { it.gid == 103L }
         assertEquals(1, kotlin.math.abs(idx1 - idx2))

@@ -181,10 +181,13 @@ object AuthorIndex {
         return (2.0 * intersection) / ((a.length - 1) + (b.length - 1))
     }
 
-    fun clusterBySimilarity(galleries: List<DownloadInfo>): List<DownloadInfo> {
+    fun clusterBySimilarity(
+        galleries: List<DownloadInfo>,
+        titleSelector: (DownloadInfo) -> String = { com.hippo.ehviewer.client.EhUtils.getSuitableTitle(it) },
+    ): List<DownloadInfo> {
         if (galleries.size <= 1) return galleries
         val keyed = galleries.map { info ->
-            val rawTitle = com.hippo.ehviewer.client.EhUtils.getSuitableTitle(info)
+            val rawTitle = titleSelector(info)
             val key = normalizeSeriesKey(rawTitle).ifEmpty { rawTitle.lowercase() }
             Triple(info, rawTitle, key)
         }
