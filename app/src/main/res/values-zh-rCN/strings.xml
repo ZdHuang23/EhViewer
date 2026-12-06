@@ -726,6 +726,13 @@
     <string name="search_tag_blocklist_summary">添加并勾选需要全局屏蔽的搜索标签（如 扶她 / futanari）</string>
     <string name="search_tag_blocklist_hint">输入要屏蔽的标签或关键词（如 扶她）</string>
     <string name="search_tag_blocklist_add">添加</string>
+    <string name="local_import_archive">导入本地压缩包</string>
+    <string name="local_import_folder">导入本地文件夹</string>
+    <string name="local_import_title">确认导入画廊标题</string>
+    <string name="local_importing">正在导入本地画廊…</string>
+    <string name="local_import_failed">导入失败：未找到可读图片或压缩包受加密保护</string>
+    <string name="local_edit_tags">编辑本地标签</string>
+    <string name="local_edit_tags_hint">输入标签（支持中英文联想，如 artist:xxx）</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>

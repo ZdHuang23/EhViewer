@@ -428,6 +428,22 @@ object DownloadManager : OnSpiderListener {
         }
     }
 
+    fun addLocalDownload(info: DownloadInfo) {
+        if (containDownloadInfo(info.gid)) {
+            return
+        }
+        val list = getInfoListForLabel(info.label) ?: mAllInfoList
+        if (list !== mAllInfoList) {
+            list.addFirst(info)
+        }
+        mAllInfoList.addFirst(info)
+        mAllInfoMap.put(info.gid, info)
+        EhDB.putDownloadInfo(info)
+        for (l in mDownloadInfoListeners) {
+            l!!.onAdd(info, list, list.size - 1)
+        }
+    }
+
     fun stopDownload(gid: Long) {
         val info = stopDownloadInternal(gid)
         if (info != null) {

@@ -26,6 +26,7 @@ class TagSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineW
         val seed = inputData.getBoolean("seed", false) || prefs.getBoolean("tag_auto_sync", true)
         if (seed) {
             EhDB.allDownloadInfo.forEach {
+                if (it.gid <= 0L) return@forEach
                 val token = it.token ?: com.hippo.ehviewer.spider.SpiderDen.getGalleryDownloadDir(it.gid)
                     ?.findFile(com.hippo.ehviewer.spider.SpiderQueen.SPIDER_INFO_FILENAME)
                     ?.let { file -> com.hippo.ehviewer.spider.readFromUniFile(file)?.token }

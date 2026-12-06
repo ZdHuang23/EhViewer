@@ -796,6 +796,13 @@
     <string name="search_tag_blocklist_summary">Manage toggleable tag/keyword block rules for global search</string>
     <string name="search_tag_blocklist_hint">Add tag or keyword (e.g. futanari or 扶她)</string>
     <string name="search_tag_blocklist_add">Add</string>
+    <string name="local_import_archive">Import local archive</string>
+    <string name="local_import_folder">Import local folder</string>
+    <string name="local_import_title">Confirm gallery title</string>
+    <string name="local_importing">Importing local gallery…</string>
+    <string name="local_import_failed">Import failed: no readable images found</string>
+    <string name="local_edit_tags">Edit local tags</string>
+    <string name="local_edit_tags_hint">Enter tag (e.g. artist:name or Chinese)</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>

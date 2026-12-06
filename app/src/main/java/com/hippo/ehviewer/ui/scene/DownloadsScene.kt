@@ -134,6 +134,16 @@ class DownloadsScene :
     private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
     private var mType = -1
     private var mInitPosition = -1
+    private val pickArchiveLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) showImportTitleDialog(uri, isFolder = false)
+    }
+    private val pickFolderLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) showImportTitleDialog(uri, isFolder = true)
+    }
 
     override fun getNavCheckedItem(): Int = R.id.nav_downloads
 
@@ -693,6 +703,14 @@ class DownloadsScene :
                 openDrawer(GravityCompat.END)
                 return true
             }
+            R.id.action_import_archive -> {
+                pickArchiveLauncher.launch(arrayOf("application/zip", "application/x-cbz", "application/x-rar-compressed", "application/x-7z-compressed", "application/octet-stream", "*/*"))
+                return true
+            }
+            R.id.action_import_folder -> {
+                pickFolderLauncher.launch(null)
+                return true
+            }
             R.id.action_reset_reading_progress -> {
                 AlertDialog.Builder(requireContext())
                     .setMessage(R.string.reset_reading_progress_message)
@@ -935,7 +953,7 @@ class DownloadsScene :
             var gidList: LongList? = null
             var downloadInfoList: MutableList<DownloadInfo>? = null
             val collectGid = position == 2 || position == 3 || position == 4 // Start, Stop, Delete
-            val collectDownloadInfo = position == 1 || position == 4 || position == 5 // Pin, Delete, Move
+            val collectDownloadInfo = position == 1 || position == 4 || position == 5 || position == 6 // Pin, Delete, Move, Edit Tags
             if (collectGid) {
                 gidList = LongList()
             }
@@ -1015,6 +1033,48 @@ class DownloadsScene :
                         .setTitle(R.string.download_move_dialog_title)
                         .setItems(labels, helper)
                         .show()
+                }
+                // Edit tags
+                6 -> {
+                    val target = downloadInfoList?.firstOrNull() ?: return
+                    recyclerView.outOfCustomChoiceMode()
+                    com.hippo.ehviewer.tags.LocalTagEditDialog(context, target, lifecycleScope) {
+                        updateForLabel()
+                        updateView()
+                    }.show()
+                }
+            }
+        }
+    }
+
+    private fun showImportTitleDialog(uri: android.net.Uri, isFolder: Boolean) {
+        val ctx = context ?: return
+        val suggested = com.hippo.ehviewer.download.LocalGalleryImporter.suggestTitle(ctx, uri, isFolder)
+        showTextFilterDialog(getString(R.string.local_import_title), suggested) { title ->
+            val targetLabel = mLabel?.takeIf { it != getString(R.string.default_download_label_name) }
+            showTip(R.string.local_importing, LENGTH_SHORT)
+            lifecycleScope.launchUI {
+                val imported = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val appCtx = ctx.applicationContext
+                    val info = if (isFolder) {
+                        com.hippo.ehviewer.download.LocalGalleryImporter.importFolder(appCtx, uri, title, targetLabel)
+                    } else {
+                        com.hippo.ehviewer.download.LocalGalleryImporter.importArchive(appCtx, uri, title, targetLabel)
+                    }
+                    if (info != null) {
+                        com.hippo.ehviewer.tags.AuthorIndex.sync(appCtx, DownloadManager.allDownloadInfoList, forceRebuild = false)
+                    }
+                    info
+                }
+                if (imported == null) {
+                    showTip(R.string.local_import_failed, LENGTH_LONG)
+                } else {
+                    updateForLabel()
+                    updateView()
+                    com.hippo.ehviewer.tags.LocalTagEditDialog(ctx, imported, lifecycleScope) {
+                        updateForLabel()
+                        updateView()
+                    }.show()
                 }
             }
         }

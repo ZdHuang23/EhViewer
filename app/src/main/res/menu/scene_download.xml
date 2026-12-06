@@ -85,4 +85,14 @@
         android:title="@string/download_labels"
         app:showAsAction="never" />
 
+    <item
+        android:id="@+id/action_import_archive"
+        android:title="@string/local_import_archive"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_import_folder"
+        android:title="@string/local_import_folder"
+        app:showAsAction="never" />
+
 </menu>
