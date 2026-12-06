@@ -188,5 +188,37 @@ abstract class GalleryTagDatabase : RoomDatabase() {
                 .build()
                 .also { instance = it }
         }
+
+        fun exportDb(context: Context, uri: android.net.Uri): Boolean = synchronized(this) {
+            val appCtx = context.applicationContext
+            val db = get(appCtx)
+            runCatching {
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+                val dbFile = appCtx.getDatabasePath("eh_tags.db")
+                if (!dbFile.exists()) return@synchronized false
+                appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                    dbFile.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: return@synchronized false
+                true
+            }.getOrDefault(false)
+        }
+
+        fun importDb(context: Context, uri: android.net.Uri): Boolean = synchronized(this) {
+            val appCtx = context.applicationContext
+            runCatching {
+                instance?.close()
+                instance = null
+                val dbFile = appCtx.getDatabasePath("eh_tags.db")
+                dbFile.parentFile?.mkdirs()
+                listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                    java.io.File("${dbFile.path}$suffix").delete()
+                }
+                appCtx.contentResolver.openInputStream(uri)?.use { inp ->
+                    dbFile.outputStream().use { out -> inp.copyTo(out) }
+                } ?: return@synchronized false
+                get(appCtx).openHelper.readableDatabase.version
+                true
+            }.getOrDefault(false)
+        }
     }
 }

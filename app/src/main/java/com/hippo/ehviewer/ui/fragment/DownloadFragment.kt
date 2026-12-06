@@ -41,6 +41,37 @@ class DownloadFragment : BasePreferenceFragment() {
     private var storageJob: kotlinx.coroutines.Job? = null
     private var tagSyncFailed = false
     private var mDownloadLocation: Preference? = null
+    private val exportTagDbLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ctx = requireContext().applicationContext
+            lifecycleScope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    GalleryTagDatabase.exportDb(ctx, uri)
+                }
+                showTip(if (ok) R.string.tag_export_success else R.string.tag_export_failed, BaseScene.LENGTH_SHORT)
+            }
+        }
+    }
+    private val importTagDbLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ctx = requireContext().applicationContext
+            lifecycleScope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val imported = GalleryTagDatabase.importDb(ctx, uri)
+                    if (imported) {
+                        com.hippo.ehviewer.tags.AuthorIndex.sync(ctx, com.hippo.ehviewer.EhDB.allDownloadInfo, forceRebuild = false)
+                    }
+                    imported
+                }
+                if (ok) refreshTagStatus()
+                showTip(if (ok) R.string.tag_import_success else R.string.tag_import_failed, BaseScene.LENGTH_SHORT)
+            }
+        }
+    }
     private var pickImageDirLauncher = registerForActivityResult<Uri?, Uri>(
         ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri: Uri? ->
@@ -175,6 +206,14 @@ class DownloadFragment : BasePreferenceFragment() {
                 refreshStorage()
                 true
             }
+        }
+        findPreference<Preference>("tag_export_db")?.setOnPreferenceClickListener {
+            exportTagDbLauncher.launch("eh_tags.db")
+            true
+        }
+        findPreference<Preference>("tag_import_db")?.setOnPreferenceClickListener {
+            importTagDbLauncher.launch(arrayOf("*/*"))
+            true
         }
     }
 

@@ -739,6 +739,14 @@
     <string name="followed_uploaders_hint">输入上传者用户名</string>
     <string name="followed_uploaders_timeline">关注上传者动态</string>
     <string name="download_followed_uploaders_only">仅看关注上传者</string>
+    <string name="tag_export_db">导出扩展数据库 (eh_tags.db)</string>
+    <string name="tag_export_db_summary">单独导出本地标签库、作者索引、星标与打开次数（与原生 eh.db 分离）</string>
+    <string name="tag_import_db">导入扩展数据库 (eh_tags.db)</string>
+    <string name="tag_import_db_summary">从备份恢复扩展数据库，不影响原生 eh.db</string>
+    <string name="tag_export_success">扩展数据库导出成功</string>
+    <string name="tag_export_failed">扩展数据库导出失败</string>
+    <string name="tag_import_success">扩展数据库导入成功</string>
+    <string name="tag_import_failed">扩展数据库导入失败</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>

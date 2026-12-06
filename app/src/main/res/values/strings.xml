@@ -809,6 +809,14 @@
     <string name="followed_uploaders_hint">Enter uploader username</string>
     <string name="followed_uploaders_timeline">Followed uploaders</string>
     <string name="download_followed_uploaders_only">Followed uploaders only</string>
+    <string name="tag_export_db">Export extension DB (eh_tags.db)</string>
+    <string name="tag_export_db_summary">Export scraped tags, author index, stars, and open counts separately</string>
+    <string name="tag_import_db">Import extension DB (eh_tags.db)</string>
+    <string name="tag_import_db_summary">Restore extension DB from backup without touching native eh.db</string>
+    <string name="tag_export_success">Extension DB exported</string>
+    <string name="tag_export_failed">Failed to export extension DB</string>
+    <string name="tag_import_success">Extension DB imported</string>
+    <string name="tag_import_failed">Failed to import extension DB</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>
