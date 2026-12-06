@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - '*'
+      - '**'
   pull_request:
   workflow_dispatch:
 
@@ -41,7 +41,7 @@ jobs:
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
 
       - name: Publish Direct APK
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/ad-page-cleanup')
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/ad-page-cleanup')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/ad-page-cleanup')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
