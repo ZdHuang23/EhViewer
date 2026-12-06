@@ -255,9 +255,9 @@ object EhEngine {
         val result = GalleryListParser.Result()
         if (uploaders.isEmpty()) return result
         val semaphore = kotlinx.coroutines.sync.Semaphore(4)
-        val perUploader = kotlinx.coroutines.coroutineScope {
+        val perUploader = coroutineScope {
             uploaders.map { uploader ->
-                kotlinx.coroutines.async {
+                async {
                     semaphore.withPermit {
                         val u = com.hippo.ehviewer.client.data.ListUrlBuilder(
                             com.hippo.ehviewer.client.data.ListUrlBuilder.MODE_UPLOADER,

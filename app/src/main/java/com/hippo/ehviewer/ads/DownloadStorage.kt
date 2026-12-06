@@ -22,11 +22,11 @@ object DownloadStorage {
     private const val MAX_CONCURRENCY = 8
 
     suspend fun measure(root: UniFile, context: Context? = null): Usage {
-        val localFile = root.filePath?.let { File(it) }?.takeIf { it.exists() }
+        val uri = root.uri
+        val localFile = if (uri.scheme == "file") uri.path?.let { File(it) }?.takeIf { it.exists() } else null
         if (localFile != null) {
             return measureLocalFile(localFile)
         }
-        val uri = root.uri
         if (context != null && runCatching { DocumentsContract.isTreeUri(uri) }.getOrDefault(false)) {
             return measureSafTree(context, uri)
         }
