@@ -54,6 +54,23 @@ class DownloadFragment : BasePreferenceFragment() {
             }
         }
     }
+    private val externalImportTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            val appCtx = requireContext().applicationContext
+            showTip(R.string.external_import_scanning, BaseScene.LENGTH_SHORT)
+            lifecycleScope.launch {
+                val candidates = com.hippo.ehviewer.download.ExternalLibraryImporter.scanDirectory(appCtx, treeUri)
+                if (!isAdded) return@launch
+                if (candidates.isEmpty()) {
+                    showTip(R.string.external_import_empty, BaseScene.LENGTH_SHORT)
+                } else {
+                    showExternalSelectDialog(candidates)
+                }
+            }
+        }
+    }
     private val importTagDbLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
@@ -227,6 +244,14 @@ class DownloadFragment : BasePreferenceFragment() {
             }
             true
         }
+        findPreference<Preference>("external_library_import")?.setOnPreferenceClickListener {
+            try {
+                externalImportTreeLauncher.launch(null)
+            } catch (_: android.content.ActivityNotFoundException) {
+                showTip(R.string.error_cant_find_activity, BaseScene.LENGTH_SHORT)
+            }
+            true
+        }
     }
 
     private fun refreshAdStatus() {
@@ -344,6 +369,155 @@ class DownloadFragment : BasePreferenceFragment() {
             return true
         }
         return false
+    }
+
+    private fun showExternalSelectDialog(
+        candidates: List<com.hippo.ehviewer.download.ExternalLibraryImporter.ExternalGalleryCandidate>,
+    ) {
+        val ctx = context ?: return
+        val labels = candidates.map { c ->
+            val srcLabel = when (c.source) {
+                com.hippo.ehviewer.download.ExternalLibraryImporter.ExternalSource.JASMINE -> "Jasmine"
+                com.hippo.ehviewer.download.ExternalLibraryImporter.ExternalSource.NCLIENT_V3 -> "NClientV3"
+                com.hippo.ehviewer.download.ExternalLibraryImporter.ExternalSource.GENERIC -> "Local"
+            }
+            val dup = if (c.alreadyImported) " · ${getString(R.string.external_import_imported_mark)}" else ""
+            "[$srcLabel] ${c.title} (${c.imageCount}P)$dup"
+        }.toTypedArray()
+        val hasNew = candidates.any { !it.alreadyImported }
+        val checked = BooleanArray(candidates.size) { i -> if (hasNew) !candidates[i].alreadyImported else true }
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.external_import_step1_title, candidates.size))
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.external_import_next) { _, _ ->
+                val selected = candidates.filterIndexed { index, _ -> checked[index] }
+                if (selected.isNotEmpty()) {
+                    showExternalConfirmDialog(selected, 0, ArrayList())
+                }
+            }
+            .setNeutralButton(R.string.external_import_toggle_all, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            val allChecked = checked.all { it }
+            val listView = dialog.listView
+            for (i in checked.indices) {
+                checked[i] = !allChecked
+                listView.setItemChecked(i, !allChecked)
+            }
+        }
+    }
+
+    private fun showExternalConfirmDialog(
+        selected: List<com.hippo.ehviewer.download.ExternalLibraryImporter.ExternalGalleryCandidate>,
+        index: Int,
+        confirmed: MutableList<com.hippo.ehviewer.download.ExternalLibraryImporter.ImportSelection>,
+    ) {
+        val ctx = context ?: return
+        if (index >= selected.size) {
+            if (confirmed.isNotEmpty()) {
+                runExternalImport(confirmed)
+            }
+            return
+        }
+        val item = selected[index]
+        val density = ctx.resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val titleHint = android.widget.TextView(ctx).apply {
+            setText(R.string.external_import_title_label)
+            textSize = 12f
+        }
+        val titleInput = android.widget.EditText(ctx).apply {
+            setText(item.title)
+            isSingleLine = true
+        }
+        val tagsHint = android.widget.TextView(ctx).apply {
+            setText(R.string.external_import_tags_label)
+            textSize = 12f
+            setPadding(0, pad / 2, 0, 0)
+        }
+        val tagsInput = android.widget.EditText(ctx).apply {
+            setText(item.tags.joinToString("\n") { "${it.first}:${it.second}" })
+            minLines = 3
+            maxLines = 8
+        }
+        container.addView(titleHint)
+        container.addView(titleInput)
+        container.addView(tagsHint)
+        container.addView(tagsInput)
+
+        fun parseEditedTags(): List<Pair<String, String>> = tagsInput.text.toString()
+            .split('\n', ',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { com.hippo.ehviewer.download.ExternalLibraryImporter.normalizeTag(it) }
+            .distinct()
+
+        val isLast = index == selected.lastIndex
+        val builder = AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.external_import_step2_title, index + 1, selected.size))
+            .setView(container)
+            .setPositiveButton(if (isLast) R.string.external_import_start else R.string.external_import_confirm_next) { _, _ ->
+                confirmed.add(
+                    com.hippo.ehviewer.download.ExternalLibraryImporter.ImportSelection(
+                        candidate = item,
+                        title = titleInput.text.toString().trim().ifEmpty { item.title },
+                        tags = parseEditedTags(),
+                    ),
+                )
+                showExternalConfirmDialog(selected, index + 1, confirmed)
+            }
+            .setNegativeButton(if (isLast) android.R.string.cancel else R.string.external_import_skip) { _, _ ->
+                if (!isLast) {
+                    showExternalConfirmDialog(selected, index + 1, confirmed)
+                } else if (confirmed.isNotEmpty()) {
+                    runExternalImport(confirmed)
+                }
+            }
+        if (!isLast) {
+            builder.setNeutralButton(R.string.external_import_accept_rest) { _, _ ->
+                confirmed.add(
+                    com.hippo.ehviewer.download.ExternalLibraryImporter.ImportSelection(
+                        candidate = item,
+                        title = titleInput.text.toString().trim().ifEmpty { item.title },
+                        tags = parseEditedTags(),
+                    ),
+                )
+                for (j in (index + 1) until selected.size) {
+                    val rest = selected[j]
+                    confirmed.add(
+                        com.hippo.ehviewer.download.ExternalLibraryImporter.ImportSelection(
+                            candidate = rest,
+                            title = rest.title,
+                            tags = rest.tags,
+                        ),
+                    )
+                }
+                runExternalImport(confirmed)
+            }
+        }
+        builder.show()
+    }
+
+    private fun runExternalImport(
+        selections: List<com.hippo.ehviewer.download.ExternalLibraryImporter.ImportSelection>,
+    ) {
+        val appCtx = requireContext().applicationContext
+        showTip(getString(R.string.external_import_running, 0, selections.size), BaseScene.LENGTH_SHORT)
+        lifecycleScope.launch {
+            val result = com.hippo.ehviewer.download.ExternalLibraryImporter.importCandidates(appCtx, selections)
+            if (isAdded) {
+                refreshTagStatus()
+                showTip(getString(R.string.external_import_done, result.imported, result.failed), BaseScene.LENGTH_LONG)
+            }
+        }
     }
 
     private fun openDirPickerL() {

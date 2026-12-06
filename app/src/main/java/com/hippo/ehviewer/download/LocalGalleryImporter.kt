@@ -132,10 +132,23 @@ object LocalGalleryImporter {
 
     suspend fun importFolder(context: Context, treeUri: Uri, title: String, label: String?): DownloadInfo? {
         val srcDir = UniFile.fromTreeUri(context, treeUri) ?: return null
-        val imageFiles = ArrayList<Pair<UniFile, String>>()
-        collectImages(srcDir, imageFiles)
+        return importUniFileFolder(srcDir, title, label, sortByPath = false)
+    }
+
+    suspend fun importUniFileFolder(
+        srcDir: UniFile,
+        title: String,
+        label: String?,
+        sortByPath: Boolean = false,
+    ): DownloadInfo? {
+        val imageFiles = ArrayList<Triple<UniFile, String, String>>()
+        collectImagesWithPaths(srcDir, "", imageFiles)
         if (imageFiles.isEmpty()) return null
-        imageFiles.sortBy { it.first.name?.lowercase(Locale.US).orEmpty() }
+        if (sortByPath) {
+            imageFiles.sortBy { it.third.lowercase(Locale.US) }
+        } else {
+            imageFiles.sortBy { it.first.name?.lowercase(Locale.US).orEmpty() }
+        }
 
         val (gid, dir) = withContext(Dispatchers.Main) {
             val allocated = allocateLocalGid()
@@ -145,7 +158,7 @@ object LocalGalleryImporter {
         if (dir == null) return null
         var pageCount = 0
         var firstThumbUri: String? = null
-        for ((src, ext) in imageFiles) {
+        for ((src, ext, _) in imageFiles) {
             val target = dir.createFile(SpiderDen.perFilename(pageCount, ext)) ?: continue
             runCatching {
                 src.openInputStream().use { inp ->
@@ -169,17 +182,24 @@ object LocalGalleryImporter {
         return finalizeImportedGallery(gid, dir, title, label, pageCount, firstThumbUri)
     }
 
-    private fun collectImages(dir: UniFile, out: MutableList<Pair<UniFile, String>>) {
+    internal fun isImageFilename(name: String): Boolean = imageExtension(name) != null
+
+    private fun collectImagesWithPaths(
+        dir: UniFile,
+        prefix: String,
+        out: MutableList<Triple<UniFile, String, String>>,
+    ) {
         val files = dir.listFiles() ?: return
         for (file in files) {
             val name = file.name ?: continue
             if (name.startsWith(".")) continue
+            val relPath = if (prefix.isEmpty()) name else "$prefix/$name"
             if (file.isDirectory) {
-                collectImages(file, out)
+                collectImagesWithPaths(file, relPath, out)
             } else {
                 val ext = imageExtension(name)
                 if (ext != null) {
-                    out.add(file to ext)
+                    out.add(Triple(file, ext, relPath))
                 }
             }
         }

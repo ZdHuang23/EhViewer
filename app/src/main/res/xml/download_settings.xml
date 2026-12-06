@@ -105,6 +105,7 @@
             app:iconSpaceReserved="false" />
         <Preference android:key="tag_export_db" android:title="@string/tag_export_db" android:summary="@string/tag_export_db_summary" app:iconSpaceReserved="false" />
         <Preference android:key="tag_import_db" android:title="@string/tag_import_db" android:summary="@string/tag_import_db_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="external_library_import" android:title="@string/external_import_title" android:summary="@string/external_import_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/ad_settings" app:iconSpaceReserved="false" android:layout="@layout/preference_tag_category">
         <SwitchPreferenceCompat android:key="ad_auto" android:defaultValue="false" android:title="@string/ad_auto" android:summary="@string/ad_auto_summary" app:iconSpaceReserved="false" />

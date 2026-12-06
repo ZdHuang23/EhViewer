@@ -762,4 +762,21 @@
     <string name="author_sort_recent_desc">按最近更新</string>
     <string name="ad_gallery_status">已标记广告 %1$d 页 · 尾页已检查 %2$d / %3$d 页</string>
     <string name="ad_manually_complete">已手动标记整本去广告，自动检查已跳过</string>
+    <string name="external_import_title">导入 Jasmine / NClientV3 本地库</string>
+    <string name="external_import_summary">选择下载或导出目录（如 Download/NClientV3 或 Jasmine 导出目录），读取元数据后分步确认导入</string>
+    <string name="external_import_scanning">正在扫描外部目录与元数据…</string>
+    <string name="external_import_empty">所选目录中未发现可导入的画廊或图片</string>
+    <string name="external_import_step1_title">选择要同步的画廊（共 %1$d 个）</string>
+    <string name="external_import_next">下一步</string>
+    <string name="external_import_toggle_all">全选 / 反选</string>
+    <string name="external_import_step2_title">确认画廊标题与标签（%1$d/%2$d）</string>
+    <string name="external_import_title_label">画廊标题</string>
+    <string name="external_import_tags_label">标签（每行或逗号分隔，格式如 artist:名称）</string>
+    <string name="external_import_confirm_next">确认并下一本</string>
+    <string name="external_import_start">开始导入</string>
+    <string name="external_import_accept_rest">其余按默认导入</string>
+    <string name="external_import_skip">跳过</string>
+    <string name="external_import_running">正在导入 %1$d/%2$d…</string>
+    <string name="external_import_done">外部库导入完成：成功 %1$d 个，失败 %2$d 个</string>
+    <string name="external_import_imported_mark">疑似已导入</string>
 </resources>

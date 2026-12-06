@@ -830,4 +830,21 @@
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>
     <string name="author_sort_recent_desc">Recently updated</string>
+    <string name="external_import_title">Import Jasmine / NClientV3 library</string>
+    <string name="external_import_summary">Select a download/export directory (e.g. Download/NClientV3 or Jasmine export folder) to read metadata and import</string>
+    <string name="external_import_scanning">Scanning external library directory…</string>
+    <string name="external_import_empty">No importable galleries or images found in the selected directory</string>
+    <string name="external_import_step1_title">Select galleries to sync (%1$d found)</string>
+    <string name="external_import_next">Next</string>
+    <string name="external_import_toggle_all">Select / Deselect all</string>
+    <string name="external_import_step2_title">Confirm title and tags (%1$d/%2$d)</string>
+    <string name="external_import_title_label">Gallery title</string>
+    <string name="external_import_tags_label">Tags (one per line or comma-separated, e.g. artist:name)</string>
+    <string name="external_import_confirm_next">Confirm &amp; Next</string>
+    <string name="external_import_start">Start import</string>
+    <string name="external_import_accept_rest">Accept defaults for rest</string>
+    <string name="external_import_skip">Skip</string>
+    <string name="external_import_running">Importing %1$d/%2$d…</string>
+    <string name="external_import_done">Imported %1$d galleries (failed %2$d)</string>
+    <string name="external_import_imported_mark">Already imported</string>
 </resources>
