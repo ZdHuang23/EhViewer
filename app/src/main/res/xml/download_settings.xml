@@ -22,6 +22,9 @@
         android:title="@string/settings_download_download_location"
         app:iconSpaceReserved="false" />
 
+    <Preference android:key="download_storage" android:title="@string/ad_storage_title"
+        app:iconSpaceReserved="false" />
+
     <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="media_scan"
@@ -91,5 +94,33 @@
         <SwitchPreferenceCompat android:key="tag_sync_paused" android:defaultValue="false" android:title="@string/tag_pause" app:iconSpaceReserved="false" />
         <Preference android:key="tag_retry" android:title="@string/tag_retry" app:iconSpaceReserved="false" />
         <Preference android:key="tag_refresh" android:title="@string/tag_refresh" android:summary="@string/tag_refresh_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="author_blacklist" android:title="@string/author_blacklist" android:summary="@string/author_blacklist_summary" app:iconSpaceReserved="false" />
+        <ListPreference
+            android:key="author_badge_mode"
+            android:defaultValue="0"
+            android:title="@string/author_badge_mode"
+            app:entries="@array/author_badge_entries"
+            app:entryValues="@array/author_badge_entry_values"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <Preference android:key="tag_export_db" android:title="@string/tag_export_db" android:summary="@string/tag_export_db_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="tag_import_db" android:title="@string/tag_import_db" android:summary="@string/tag_import_db_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="external_library_import" android:title="@string/external_import_title" android:summary="@string/external_import_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/ad_settings" app:iconSpaceReserved="false" android:layout="@layout/preference_tag_category">
+        <SwitchPreferenceCompat android:key="ad_auto" android:defaultValue="false" android:title="@string/ad_auto" android:summary="@string/ad_auto_summary" app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            android:key="ad_tail_pages"
+            android:defaultValue="10"
+            app:min="1"
+            android:max="50"
+            android:title="@string/ad_tail_pages"
+            android:summary="@string/ad_tail_pages_summary"
+            app:showSeekBarValue="true"
+            app:singleLineTitle="false"
+            app:iconSpaceReserved="false" />
+        <Preference android:key="ad_clean_all" android:title="@string/ad_clean_all" android:summary="@string/ad_clean_all_summary" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="ad_paused" android:defaultValue="false" android:title="@string/ad_pause" app:iconSpaceReserved="false" />
+        <Preference android:key="ad_status" android:title="@string/ad_status" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 </PreferenceScreen>

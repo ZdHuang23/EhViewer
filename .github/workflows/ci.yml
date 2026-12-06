@@ -3,9 +3,16 @@ name: CI
 on:
   push:
     branches:
-      - '*'
+      - master
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   linux:
@@ -24,20 +31,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Spotless Check
-        run: ./gradlew spotlessCheck
-
-      - name: Unit Tests
-        run: ./gradlew testDebugUnitTest
-
-      - name: Gradle Build
-        run: ./gradlew assembleRelease
-
-      - name: Upload Universal
-        uses: actions/upload-artifact@v7
-        with:
-          name: universal-${{ github.sha }}
-          path: app/build/outputs/apk/release/app-universal-release.apk
+      - name: Check, Test and Build
+        run: |
+          ./gradlew spotlessCheck testDebugUnitTest
+          ./gradlew assembleRelease
 
       - name: Upload ARM64
         uses: actions/upload-artifact@v7
@@ -45,26 +42,17 @@ jobs:
           name: arm64-v8a-${{ github.sha }}
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
 
-      - name: Upload ARM32
-        uses: actions/upload-artifact@v7
-        with:
-          name: armeabi-v7a-${{ github.sha }}
-          path: app/build/outputs/apk/release/app-armeabi-v7a-release.apk
-
-      - name: Upload x86_64
-        uses: actions/upload-artifact@v7
-        with:
-          name: x86_64-${{ github.sha }}
-          path: app/build/outputs/apk/release/app-x86_64-release.apk
-
-      - name: Upload mapping
-        uses: actions/upload-artifact@v7
-        with:
-          name: mapping-${{ github.sha }}
-          path: app/build/outputs/mapping/release/mapping.txt
-
-      - name: Upload native debug symbols
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-debug-symbols-${{ github.sha }}
-          path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+      - name: Publish Direct APK
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/ad-page-cleanup')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/ad-page-cleanup')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES_FILE=$(mktemp)
+          cat docs/release-notes-dev.md > "$NOTES_FILE"
+          printf '\n---\nBuild: `%s` (`%s`)\n' "${{ github.ref_name }}" "${{ github.sha }}" >> "$NOTES_FILE"
+          if gh release view dev-latest >/dev/null 2>&1; then
+            gh release edit dev-latest --title "Dev Latest (arm64-v8a)" --notes-file "$NOTES_FILE"
+          else
+            gh release create dev-latest --prerelease --title "Dev Latest (arm64-v8a)" --notes-file "$NOTES_FILE"
+          fi
+          gh release upload dev-latest app/build/outputs/apk/release/app-arm64-v8a-release.apk --clobber

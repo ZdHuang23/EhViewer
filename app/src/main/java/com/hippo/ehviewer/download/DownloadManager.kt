@@ -20,6 +20,7 @@ import android.util.SparseLongArray
 import androidx.collection.LongSparseArray
 import androidx.collection.keyIterator
 import androidx.core.util.size
+import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.DownloadInfo
@@ -423,7 +424,23 @@ object DownloadManager : OnSpiderListener {
 
         // Notify
         for (l in mDownloadInfoListeners) {
-            l!!.onAdd(info, list, list.size - 1)
+            l!!.onAdd(info, list, 0)
+        }
+    }
+
+    fun addLocalDownload(info: DownloadInfo) {
+        if (containDownloadInfo(info.gid)) {
+            return
+        }
+        val list = getInfoListForLabel(info.label) ?: mAllInfoList
+        if (list !== mAllInfoList) {
+            list.addFirst(info)
+        }
+        mAllInfoList.addFirst(info)
+        mAllInfoMap.put(info.gid, info)
+        EhDB.putDownloadInfo(info)
+        for (l in mDownloadInfoListeners) {
+            l!!.onAdd(info, list, 0)
         }
     }
 
@@ -1113,6 +1130,7 @@ object DownloadManager : OnSpiderListener {
                         }
                         // Update in DB
                         EhDB.putDownloadInfo(info)
+                        if (info.state == DownloadInfo.STATE_FINISH) com.hippo.ehviewer.ads.AdCleanupWorker.afterDownload(EhApplication.application, info.gid)
                         // Notify
                         if (mDownloadListener != null) {
                             mDownloadListener!!.onFinish(info)

@@ -21,7 +21,7 @@ class TagQuery private constructor(private val terms: List<Term>) {
         private val aliases = mapOf(
             "a" to "artist", "c" to "character", "char" to "character", "cos" to "cosplayer",
             "f" to "female", "g" to "group", "circle" to "group", "l" to "language", "lang" to "language",
-            "loc" to "location", "m" to "male", "x" to "mixed", "o" to "other", "p" to "parody", "series" to "parody", "r" to "reclass",
+            "loc" to "location", "m" to "male", "misc" to "misc", "x" to "mixed", "o" to "other", "p" to "parody", "series" to "parody", "r" to "reclass",
         )
         private val namespaces = aliases.values.toSet()
 

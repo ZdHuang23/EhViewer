@@ -28,6 +28,11 @@
             android:title="@string/subscription" />
 
         <item
+            android:id="@+id/nav_followed_uploaders"
+            android:icon="@drawable/v_eh_subscription_black_x24"
+            android:title="@string/followed_uploaders_timeline" />
+
+        <item
             android:id="@+id/nav_whats_hot"
             android:icon="@drawable/v_fire_black_x24"
             android:title="@string/whats_hot" />

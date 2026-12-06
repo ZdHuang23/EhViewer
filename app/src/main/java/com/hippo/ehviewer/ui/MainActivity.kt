@@ -582,6 +582,14 @@ class MainActivity :
                         .setArgs(args),
                 )
             }
+            R.id.nav_followed_uploaders -> {
+                val args = Bundle()
+                args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_FOLLOWED_UPLOADERS)
+                startSceneFirstly(
+                    Announcer(GalleryListScene::class.java)
+                        .setArgs(args),
+                )
+            }
             R.id.nav_whats_hot -> {
                 val args = Bundle()
                 args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_WHATS_HOT)

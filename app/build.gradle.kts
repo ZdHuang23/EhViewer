@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 val isRelease: Boolean
     get() = gradle.startParameter.taskNames.any { it.contains("Release") }
-val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
+val supportedAbis = arrayOf("arm64-v8a")
 
 plugins {
     alias(libs.plugins.android.application)
@@ -34,9 +34,9 @@ android {
             reset()
             if (isRelease) {
                 include(*supportedAbis)
-                isUniversalApk = true
+                isUniversalApk = false
             } else {
-                include("arm64-v8a", "x86_64")
+                include(*supportedAbis)
             }
         }
     }
@@ -69,10 +69,7 @@ android {
         buildConfigField("String", "VERSION_CODE", "\"${defaultConfig.versionCode}\"")
         buildConfigField("String", "COMMIT_SHA", "\"$commitSha\"")
         ndk {
-            if (isRelease) {
-                abiFilters.addAll(supportedAbis)
-            }
-            debugSymbolLevel = "FULL"
+            debugSymbolLevel = if (System.getenv("GITHUB_REF_TYPE") == "tag") "FULL" else "NONE"
         }
     }
 
@@ -131,6 +128,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")

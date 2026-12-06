@@ -17,7 +17,31 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <item
+        android:id="@+id/action_views"
+        android:icon="@drawable/v_eye_x24"
+        android:title="@string/download_views_title"
+        app:showAsAction="always" />
     <item android:id="@+id/action_tag_filter" android:title="@string/tag_filter" app:showAsAction="never" />
+    <item
+        android:id="@+id/action_grid_mode"
+        android:checkable="true"
+        android:title="@string/download_grid_mode"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_starred_only"
+        android:checkable="true"
+        android:title="@string/download_starred_only"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_followed_uploaders_only"
+        android:checkable="true"
+        android:title="@string/download_followed_uploaders_only"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_author_sort"
+        android:title="@string/author_sort_by"
+        app:showAsAction="never" />
     <item
         android:id="@+id/action_filter"
         android:icon="@drawable/v_filter_dark_x24"
@@ -54,6 +78,16 @@
     <item
         android:id="@+id/action_open_download_labels"
         android:title="@string/download_labels"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_import_archive"
+        android:title="@string/local_import_archive"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_import_folder"
+        android:title="@string/local_import_folder"
         app:showAsAction="never" />
 
 </menu>

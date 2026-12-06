@@ -57,6 +57,7 @@ import kotlin.math.ceil
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.MediaType
@@ -167,13 +168,24 @@ object EhEngine {
         url: String,
         filter: Boolean,
     ) {
-        // Filter title and uploader
+        val langFilter = if (filter) Settings.searchLanguageFilter else 0
+        val blockTerms = if (filter) Settings.enabledSearchBlockTerms() else emptyList()
+        // Filter title, uploader, and global category exclusion before API enrichment
         if (filter) {
-            list.removeAll { !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it) }
+            val allowedCategory = Settings.searchCategory
+            val filterCategory = !url.contains("f_cats=") &&
+                allowedCategory != EhUtils.NONE &&
+                allowedCategory != EhUtils.ALL_CATEGORY
+            list.removeAll {
+                (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
+                    SearchFilterUtils.matchesSearchBlocklist(it, blockTerms) ||
+                    !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
+            }
         }
         var hasTags = false
         var hasPages = false
         var hasRated = false
+        var missingUploader = false
         for (gi in list) {
             if (gi.simpleTags != null) {
                 hasTags = true
@@ -184,26 +196,83 @@ object EhEngine {
             if (gi.rated) {
                 hasRated = true
             }
+            if (gi.uploader.isNullOrBlank() && !gi.disowned) {
+                missingUploader = true
+            }
         }
-        val needApi = filter && sEhFilter.needTags() && !hasTags || Settings.showGalleryPages && !hasPages || hasRated
+        val needApi = (Settings.listMode == com.hippo.ehviewer.ui.scene.GalleryAdapter.TYPE_LIST && missingUploader) ||
+            filter && (sEhFilter.needTags() || blockTerms.isNotEmpty() || langFilter != 0) && !hasTags ||
+            Settings.showGalleryPages && !hasPages || hasRated
         if (needApi) {
             fillGalleryListByApi(list, url)
         }
 
-        // Filter tag
+        // Filter tag and language after API enrichment
         if (filter) {
             // Thumbnail mode need filter uploader again
             list.removeAll {
-                !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
+                SearchFilterUtils.matchesLanguageFilter(it, langFilter) ||
+                    SearchFilterUtils.matchesSearchBlocklist(it, blockTerms) ||
+                    !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
             }
         }
     }
 
     suspend fun getGalleryList(url: String): GalleryListParser.Result {
+        if (url == com.hippo.ehviewer.client.data.ListUrlBuilder.URL_FOLLOWED_UPLOADERS) {
+            return getFollowedUploadersTimeline()
+        }
         val referer = EhUrl.referer
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(GalleryListParser::parse)
             .apply { fillGalleryList(galleryInfoList, url, true) }
+    }
+
+    private suspend fun getFollowedUploadersTimeline(): GalleryListParser.Result {
+        val uploaders = Settings.enabledFollowedUploaders()
+        val result = GalleryListParser.Result()
+        if (uploaders.isEmpty()) return result
+        val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+        val perUploader = coroutineScope {
+            uploaders.map { uploader ->
+                async {
+                    semaphore.withPermit {
+                        val u = com.hippo.ehviewer.client.data.ListUrlBuilder(
+                            com.hippo.ehviewer.client.data.ListUrlBuilder.MODE_UPLOADER,
+                            mKeyword = uploader,
+                        ).build()
+                        runCatching {
+                            EhRequestBuilder(u, EhUrl.referer).executeAndParsingWith(GalleryListParser::parse).galleryInfoList
+                        }
+                    }
+                }
+            }
+        }
+        val seen = HashSet<Long>()
+        val merged = ArrayList<GalleryInfo>()
+        var succeeded = 0
+        var firstError: Throwable? = null
+        for (deferred in perUploader) {
+            val res = deferred.await()
+            if (res.isSuccess) {
+                succeeded++
+                for (gi in res.getOrThrow()) {
+                    if (seen.add(gi.gid)) {
+                        merged.add(gi)
+                    }
+                }
+            } else if (firstError == null) {
+                firstError = res.exceptionOrNull()
+            }
+        }
+        if (succeeded == 0 && firstError != null) {
+            throw firstError
+        }
+        merged.sortByDescending { it.gid }
+        fillGalleryList(merged, EhUrl.host, true)
+        result.galleryInfoList.addAll(merged)
+        result.pages = if (merged.isEmpty()) 0 else 1
+        return result
     }
 
     suspend fun fillGalleryListByApi(
@@ -734,5 +803,43 @@ object EhEngine {
         val parser = if (sha1) GalleryMultiPageViewerParser::parseSha1 else GalleryMultiPageViewerParser::parsePToken
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(parser)
+    }
+}
+
+internal object SearchFilterUtils {
+    fun matchesLanguageFilter(gi: GalleryInfo, langFilter: Int): Boolean = when (langFilter) {
+        1 -> gi.simpleLanguage != "ZH" && gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) } != true
+        2 -> gi.simpleLanguage != "ZH" && gi.simpleLanguage != "JA" && !gi.simpleLanguage.isNullOrBlank() &&
+            gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) || it.equals("language:japanese", ignoreCase = true) } != true
+        else -> false
+    }
+
+    fun matchesSearchBlocklist(
+        gi: GalleryInfo,
+        blockTerms: List<String>,
+        translatable: Boolean = EhTagDatabase.isInitialized(),
+    ): Boolean {
+        if (blockTerms.isEmpty()) return false
+        val title = gi.title.orEmpty()
+        val titleJpn = gi.titleJpn.orEmpty()
+        val tags = gi.simpleTags
+        return blockTerms.any { term ->
+            if (title.contains(term, ignoreCase = true) || titleJpn.contains(term, ignoreCase = true)) {
+                return@any true
+            }
+            tags?.any { raw ->
+                if (raw.contains(term, ignoreCase = true)) {
+                    true
+                } else if (translatable) {
+                    val ns = raw.substringBefore(':', "")
+                    val tagName = raw.substringAfter(':')
+                    val prefix = EhTagDatabase.namespaceToPrefix(ns)
+                    val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
+                    trans?.contains(term, ignoreCase = true) == true
+                } else {
+                    false
+                }
+            } == true
+        }
     }
 }

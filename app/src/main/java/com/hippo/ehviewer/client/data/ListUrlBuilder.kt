@@ -251,15 +251,34 @@ data class ListUrlBuilder(
                 EhUrl.watchedUrl
             }
             val ub = UrlBuilder(url)
-            if (this.category != EhUtils.NONE) {
-                ub.addQuery("f_cats", category.inv() and EhUtils.ALL_CATEGORY)
+            val effectiveCategory = if (this.category != EhUtils.NONE) this.category else com.hippo.ehviewer.Settings.searchCategory
+            if (this.category != EhUtils.NONE || (effectiveCategory != EhUtils.NONE && effectiveCategory != EhUtils.ALL_CATEGORY)) {
+                ub.addQuery("f_cats", effectiveCategory.inv() and EhUtils.ALL_CATEGORY)
             }
             // Search key
-            mKeyword?.run {
-                val keyword = trim { it <= ' ' }
-                if (keyword.isNotEmpty()) {
-                    ub.addQuery("f_search", encodeUTF8(this))
-                }
+            val baseKeyword = mKeyword?.trim { it <= ' ' } ?: ""
+            val langFilter = com.hippo.ehviewer.Settings.searchLanguageFilter
+            val hasLangTag = baseKeyword.contains("l:", ignoreCase = true) ||
+                baseKeyword.contains("language:", ignoreCase = true)
+            val withLangKeyword = if (langFilter == 1 && !hasLangTag) {
+                if (baseKeyword.isEmpty()) "l:chinese$" else "$baseKeyword l:chinese$"
+            } else {
+                baseKeyword
+            }
+            val blockTerms = com.hippo.ehviewer.Settings.enabledSearchBlockTerms()
+                .filter { term -> term.all { it.code < 128 } }
+            val extraExcludes = blockTerms.map { term ->
+                formatBlockExclude(term)
+            }
+            val effectiveKeyword = if (extraExcludes.isEmpty()) {
+                withLangKeyword
+            } else if (withLangKeyword.isEmpty()) {
+                extraExcludes.joinToString(" ")
+            } else {
+                "$withLangKeyword ${extraExcludes.joinToString(" ")}"
+            }
+            if (effectiveKeyword.isNotEmpty()) {
+                ub.addQuery("f_search", encodeUTF8(effectiveKeyword))
             }
             hash?.let {
                 ub.addQuery("f_shash", it)
@@ -274,23 +293,28 @@ data class ListUrlBuilder(
                 ub.addQuery("next", it)
             }
             // Advance search
-            if (advanceSearch != -1) {
+            val useGlobalAdvance = advanceSearch == -1 && com.hippo.ehviewer.Settings.searchEnableAdvance
+            val effectiveAdvanceSearch = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchAdvanceFlags else advanceSearch
+            val effectiveMinRating = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchMinRating else minRating
+            val effectivePageFrom = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchPageFrom else pageFrom
+            val effectivePageTo = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchPageTo else pageTo
+            if (effectiveAdvanceSearch != -1 && (!useGlobalAdvance || effectiveAdvanceSearch != 0 || effectiveMinRating != -1 || effectivePageFrom != -1 || effectivePageTo != -1)) {
                 ub.addQuery("advsearch", "1")
-                if (advanceSearch and AdvanceSearchTable.SH != 0) ub.addQuery("f_sh", "on")
-                if (advanceSearch and AdvanceSearchTable.STO != 0) ub.addQuery("f_sto", "on")
-                if (advanceSearch and AdvanceSearchTable.SFL != 0) ub.addQuery("f_sfl", "on")
-                if (advanceSearch and AdvanceSearchTable.SFU != 0) ub.addQuery("f_sfu", "on")
-                if (advanceSearch and AdvanceSearchTable.SFT != 0) ub.addQuery("f_sft", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SH != 0) ub.addQuery("f_sh", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.STO != 0) ub.addQuery("f_sto", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFL != 0) ub.addQuery("f_sfl", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFU != 0) ub.addQuery("f_sfu", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFT != 0) ub.addQuery("f_sft", "on")
                 // Set min star
-                if (minRating != -1) {
+                if (effectiveMinRating != -1) {
                     ub.addQuery("f_sr", "on")
-                    ub.addQuery("f_srdd", minRating)
+                    ub.addQuery("f_srdd", effectiveMinRating)
                 }
                 // Pages
-                if (pageFrom != -1 || pageTo != -1) {
+                if (effectivePageFrom != -1 || effectivePageTo != -1) {
                     ub.addQuery("f_sp", "on")
-                    ub.addQuery("f_spf", if (pageFrom != -1) pageFrom.toString() else "")
-                    ub.addQuery("f_spt", if (pageTo != -1) pageTo.toString() else "")
+                    ub.addQuery("f_spf", if (effectivePageFrom != -1) effectivePageFrom.toString() else "")
+                    ub.addQuery("f_spt", if (effectivePageTo != -1) effectivePageTo.toString() else "")
                 }
             }
             ub.build()
@@ -348,6 +372,7 @@ data class ListUrlBuilder(
             }
             sb.toString()
         }
+        MODE_FOLLOWED_UPLOADERS -> URL_FOLLOWED_UPLOADERS
         else -> throw IllegalStateException("Unexpected value: $mode")
     }
 
@@ -359,16 +384,35 @@ data class ListUrlBuilder(
         MODE_IMAGE_SEARCH,
         MODE_SUBSCRIPTION,
         MODE_TOPLIST,
+        MODE_FOLLOWED_UPLOADERS,
     )
     @Retention(AnnotationRetention.SOURCE)
     private annotation class Mode
     companion object {
         const val MODE_NORMAL = 0x0
         const val MODE_UPLOADER = 0x1
+        const val MODE_FOLLOWED_UPLOADERS = 0x7
+        const val URL_FOLLOWED_UPLOADERS = "ehviewer://followed-uploaders"
         const val MODE_TAG = 0x2
         const val MODE_WHATS_HOT = 0x3
         const val MODE_IMAGE_SEARCH = 0x4
         const val MODE_SUBSCRIPTION = 0x5
         const val MODE_TOPLIST = 0x6
+
+        internal fun formatBlockExclude(term: String): String {
+            val trimmed = term.trim()
+            if (trimmed.contains(':')) {
+                val ns = trimmed.substringBefore(':')
+                val tag = trimmed.substringAfter(':')
+                return if (tag.contains(' ')) {
+                    val exact = tag.endsWith('$')
+                    val body = if (exact) tag.dropLast(1) else tag
+                    "-$ns:\"$body${if (exact) "$" else ""}\""
+                } else {
+                    "-$trimmed"
+                }
+            }
+            return if (trimmed.endsWith('$')) "-$trimmed" else "-\"$trimmed\""
+        }
     }
 }

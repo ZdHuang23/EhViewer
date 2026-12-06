@@ -74,6 +74,119 @@ class EhFragment : BasePreferenceFragment() {
             }
         }
         updateListPreference(Settings.listMode)
+        findPreference<Preference>("search_tag_blocklist")?.setOnPreferenceClickListener {
+            showRuleSelectorDialog(
+                titleRes = R.string.search_tag_blocklist,
+                hintRes = R.string.search_tag_blocklist_hint,
+                initial = Settings.getSearchBlockRules(),
+                onSave = Settings::putSearchBlockRules,
+            )
+            true
+        }
+        findPreference<Preference>("followed_uploaders")?.setOnPreferenceClickListener {
+            showRuleSelectorDialog(
+                titleRes = R.string.followed_uploaders,
+                hintRes = R.string.followed_uploaders_hint,
+                initial = Settings.getFollowedUploaders(),
+                onSave = Settings::putFollowedUploaders,
+            )
+            true
+        }
+    }
+
+    private fun showRuleSelectorDialog(
+        @StringRes titleRes: Int,
+        @StringRes hintRes: Int,
+        initial: List<Pair<String, Boolean>>,
+        onSave: (List<Pair<String, Boolean>>) -> Unit,
+    ) {
+        val ctx = requireContext()
+        val rules = initial.toMutableList()
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val inputRow = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val input = android.widget.EditText(ctx).apply {
+            hint = getString(hintRes)
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            isSingleLine = true
+        }
+        val addBtn = android.widget.Button(ctx).apply {
+            text = getString(R.string.search_tag_blocklist_add)
+        }
+        inputRow.addView(input)
+        inputRow.addView(addBtn)
+        root.addView(inputRow)
+
+        val scroll = android.widget.ScrollView(ctx).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                (260 * density).toInt(),
+            )
+        }
+        val listContainer = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        scroll.addView(listContainer)
+        root.addView(scroll)
+
+        fun rebuildRows() {
+            listContainer.removeAllViews()
+            rules.forEachIndexed { idx, (term, enabled) ->
+                val row = android.widget.LinearLayout(ctx).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                val cb = android.widget.CheckBox(ctx).apply {
+                    text = term
+                    isChecked = enabled
+                    layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnCheckedChangeListener { _, checked ->
+                        rules[idx] = term to checked
+                    }
+                }
+                val del = android.widget.TextView(ctx).apply {
+                    text = "✕"
+                    setPadding((12 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                    setOnClickListener {
+                        rules.removeAt(idx)
+                        rebuildRows()
+                    }
+                }
+                row.addView(cb)
+                row.addView(del)
+                listContainer.addView(row)
+            }
+        }
+
+        addBtn.setOnClickListener {
+            val term = input.text.toString().trim()
+            if (term.isNotEmpty() && rules.none { it.first.equals(term, ignoreCase = true) }) {
+                rules.add(0, term to true)
+                input.text = null
+                rebuildRows()
+            }
+        }
+        rebuildRows()
+
+        androidx.appcompat.app.AlertDialog.Builder(ctx)
+            .setTitle(titleRes)
+            .setView(root)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val pending = input.text.toString().trim()
+                if (pending.isNotEmpty() && rules.none { it.first.equals(pending, ignoreCase = true) }) {
+                    rules.add(0, pending to true)
+                }
+                onSave(rules)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     override fun onPreferenceChange(preference: Preference, newValue: Any): Boolean {
