@@ -1,6 +1,6 @@
 package com.hippo.ehviewer.client
 
-import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.client.data.BaseGalleryInfo
 import com.hippo.ehviewer.client.data.ListUrlBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,11 +17,11 @@ class ListUrlBuilderBlockTest {
     }
 
     @Test fun matchesLanguageFilterRecognizesChineseTagsAndSimpleLanguage() {
-        val taggedZh = GalleryInfo().apply {
+        val taggedZh = BaseGalleryInfo().apply {
             simpleLanguage = null
             simpleTags = arrayOf("language:chinese", "artist:foo")
         }
-        val taggedEn = GalleryInfo().apply {
+        val taggedEn = BaseGalleryInfo().apply {
             simpleLanguage = "EN"
             simpleTags = arrayOf("language:english")
         }
@@ -32,7 +32,7 @@ class ListUrlBuilderBlockTest {
     }
 
     @Test fun matchesSearchBlocklistMatchesTitleAndTags() {
-        val gi = GalleryInfo().apply {
+        val gi = BaseGalleryInfo().apply {
             title = "Sample Gallery"
             simpleTags = arrayOf("female:futanari")
         }

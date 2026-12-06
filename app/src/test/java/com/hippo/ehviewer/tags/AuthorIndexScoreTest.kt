@@ -22,8 +22,8 @@ class AuthorIndexScoreTest {
     @Test fun uploaderWeightedScoreAppliesAdPenalty() {
         val clean = listOf(info(1L, "G1", 4.0f), info(2L, "G2", 4.0f))
         val withAds = listOf(info(1L, "G1", 4.0f), info(2L, "G2", 4.0f))
-        val cleanScore = AuthorIndex.uploaderWeightedScore(clean, hasAd = { false }, openCountOf = { 0 }, isStarredOf = { false })
-        val adScore = AuthorIndex.uploaderWeightedScore(withAds, hasAd = { it == 2L }, openCountOf = { 0 }, isStarredOf = { false })
+        val cleanScore = AuthorIndex.uploaderWeightedScore(clean, hasAd = { false })
+        val adScore = AuthorIndex.uploaderWeightedScore(withAds, hasAd = { it == 2L })
         assertTrue(cleanScore - adScore >= 39.9)
     }
 
@@ -31,7 +31,7 @@ class AuthorIndexScoreTest {
         val g1 = info(1L, "[Author] Series Title Vol. 1 [Chinese]")
         val g2 = info(2L, "[Author] Series Title Vol. 2 [Chinese]")
         val g3 = info(3L, "[Author] Completely Different Work")
-        val clustered = AuthorIndex.clusterBySimilarity(listOf(g3, g1, g2)) { it.title }
+        val clustered = AuthorIndex.clusterBySimilarity(listOf(g3, g1, g2)) { it.title.orEmpty() }
         assertEquals(3, clustered.size)
         val idx1 = clustered.indexOf(g1)
         val idx2 = clustered.indexOf(g2)
