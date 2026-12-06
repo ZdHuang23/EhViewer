@@ -45,13 +45,11 @@ object LocalGalleryImporter {
         return stripped.trim().ifEmpty { "Local Gallery" }
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String? {
-        return runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-        }.getOrNull()
-    }
+    private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
 
     private fun allocateLocalGid(): Long {
         var gid = -(System.currentTimeMillis() / 1000L)
