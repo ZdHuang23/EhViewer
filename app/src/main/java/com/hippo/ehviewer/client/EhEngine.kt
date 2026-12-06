@@ -220,21 +220,22 @@ object EhEngine {
         val tags = gi.simpleTags
         val translatable = EhTagDatabase.isInitialized()
         return blockTerms.any { term ->
-            title.contains(term, ignoreCase = true) ||
-                titleJpn.contains(term, ignoreCase = true) ||
-                (tags != null && tags.any { raw ->
-                    if (raw.contains(term, ignoreCase = true)) {
-                        true
-                    } else if (translatable) {
-                        val ns = raw.substringBefore(':', "")
-                        val tagName = raw.substringAfter(':')
-                        val prefix = EhTagDatabase.namespaceToPrefix(ns)
-                        val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
-                        trans?.contains(term, ignoreCase = true) == true
-                    } else {
-                        false
-                    }
-                })
+            if (title.contains(term, ignoreCase = true) || titleJpn.contains(term, ignoreCase = true)) {
+                return@any true
+            }
+            tags?.any { raw ->
+                if (raw.contains(term, ignoreCase = true)) {
+                    true
+                } else if (translatable) {
+                    val ns = raw.substringBefore(':', "")
+                    val tagName = raw.substringAfter(':')
+                    val prefix = EhTagDatabase.namespaceToPrefix(ns)
+                    val trans = EhTagDatabase.getTranslation(prefix = prefix, tag = tagName)
+                    trans?.contains(term, ignoreCase = true) == true
+                } else {
+                    false
+                }
+            } == true
         }
     }
 
