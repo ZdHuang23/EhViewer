@@ -32,7 +32,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Check, Test and Build
-        run: ./gradlew spotlessCheck testDebugUnitTest assembleRelease
+        run: |
+          ./gradlew spotlessCheck testDebugUnitTest
+          ./gradlew assembleRelease
 
       - name: Upload ARM64
         uses: actions/upload-artifact@v7
