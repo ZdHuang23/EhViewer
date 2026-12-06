@@ -491,10 +491,6 @@ class DownloadsScene :
         super.onViewCreated(view, savedInstanceState)
         updateTitle()
         setNavigationIcon(R.drawable.ic_baseline_menu_24)
-        setMenuItemChecked(R.id.action_author_view, authorViewMode)
-        setMenuItemChecked(R.id.action_parody_view, parodyViewMode)
-        setMenuItemChecked(R.id.action_character_view, characterViewMode)
-        setMenuItemChecked(R.id.action_uploader_view, uploaderViewMode)
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
         setMenuItemChecked(R.id.action_starred_only, starredOnly)
         setMenuItemChecked(R.id.action_followed_uploaders_only, followedUploadersOnly)
@@ -534,7 +530,6 @@ class DownloadsScene :
 
     override fun onResume() {
         super.onResume()
-        setMenuItemChecked(R.id.action_author_view, authorViewMode)
         syncAuthorIndex()
     }
 
@@ -583,97 +578,8 @@ class DownloadsScene :
             return false
         }
         when (item.itemId) {
-            R.id.action_author_view -> {
-                authorViewMode = !authorViewMode
-                if (authorViewMode) {
-                    parodyViewMode = false
-                    characterViewMode = false
-                    uploaderViewMode = false
-                    selectedParody = null
-                    selectedParodyTitle = null
-                    selectedCharacter = null
-                    selectedCharacterTitle = null
-                    selectedUploader = null
-                    selectedUploaderTitle = null
-                    setMenuItemChecked(R.id.action_parody_view, false)
-                    setMenuItemChecked(R.id.action_character_view, false)
-                    setMenuItemChecked(R.id.action_uploader_view, false)
-                }
-                selectedAuthor = null
-                selectedAuthorTitle = null
-                savedAuthorScrollState = null
-                savedSubScrollState = null
-                item.isChecked = authorViewMode
-                updateForLabel()
-                updateView()
-                return true
-            }
-            R.id.action_parody_view -> {
-                parodyViewMode = !parodyViewMode
-                if (parodyViewMode) {
-                    authorViewMode = false
-                    uploaderViewMode = false
-                    selectedAuthor = null
-                    selectedAuthorTitle = null
-                    selectedUploader = null
-                    selectedUploaderTitle = null
-                    setMenuItemChecked(R.id.action_author_view, false)
-                    setMenuItemChecked(R.id.action_uploader_view, false)
-                }
-                selectedParody = null
-                selectedParodyTitle = null
-                selectedCharacter = null
-                selectedCharacterTitle = null
-                savedAuthorScrollState = null
-                savedSubScrollState = null
-                item.isChecked = parodyViewMode
-                updateForLabel()
-                updateView()
-                return true
-            }
-            R.id.action_character_view -> {
-                characterViewMode = !characterViewMode
-                if (characterViewMode) {
-                    authorViewMode = false
-                    uploaderViewMode = false
-                    selectedAuthor = null
-                    selectedAuthorTitle = null
-                    selectedUploader = null
-                    selectedUploaderTitle = null
-                    setMenuItemChecked(R.id.action_author_view, false)
-                    setMenuItemChecked(R.id.action_uploader_view, false)
-                }
-                selectedCharacter = null
-                selectedCharacterTitle = null
-                savedSubScrollState = null
-                item.isChecked = characterViewMode
-                updateForLabel()
-                updateView()
-                return true
-            }
-            R.id.action_uploader_view -> {
-                uploaderViewMode = !uploaderViewMode
-                if (uploaderViewMode) {
-                    authorViewMode = false
-                    parodyViewMode = false
-                    characterViewMode = false
-                    selectedAuthor = null
-                    selectedAuthorTitle = null
-                    selectedParody = null
-                    selectedParodyTitle = null
-                    selectedCharacter = null
-                    selectedCharacterTitle = null
-                    setMenuItemChecked(R.id.action_author_view, false)
-                    setMenuItemChecked(R.id.action_parody_view, false)
-                    setMenuItemChecked(R.id.action_character_view, false)
-                }
-                selectedUploader = null
-                selectedUploaderTitle = null
-                savedAuthorScrollState = null
-                savedSubScrollState = null
-                item.isChecked = uploaderViewMode
-                updateForLabel()
-                updateView()
+            R.id.action_views -> {
+                showViewSelectorDialog()
                 return true
             }
             R.id.action_grid_mode -> {
@@ -830,6 +736,59 @@ class DownloadsScene :
             }
             else -> return false
         }
+    }
+
+    private fun showViewSelectorDialog() {
+        val items = arrayOf(
+            getString(R.string.download_author_view),
+            getString(R.string.download_parody_view),
+            getString(R.string.download_character_view),
+            getString(R.string.download_uploader_view),
+        )
+        val checked = booleanArrayOf(authorViewMode, parodyViewMode, characterViewMode, uploaderViewMode)
+        val dialog = AlertDialog.Builder(requireActivity())
+            .setTitle(R.string.download_views_title)
+            .setMultiChoiceItems(items, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton(R.string.download_views_reset) { _, _ ->
+                applyViewSelection(booleanArrayOf(false, false, false, false))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val count = checked.count { it }
+                val valid = count == 0 || count == 1 || (count == 2 && checked[1] && checked[2])
+                if (!valid) {
+                    showTip(R.string.download_view_invalid_combo, LENGTH_LONG)
+                } else {
+                    applyViewSelection(checked)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun applyViewSelection(checked: BooleanArray) {
+        authorViewMode = checked[0]
+        parodyViewMode = checked[1]
+        characterViewMode = checked[2]
+        uploaderViewMode = checked[3]
+        selectedAuthor = null
+        selectedAuthorTitle = null
+        selectedParody = null
+        selectedParodyTitle = null
+        selectedCharacter = null
+        selectedCharacterTitle = null
+        selectedUploader = null
+        selectedUploaderTitle = null
+        savedAuthorScrollState = null
+        savedSubScrollState = null
+        updateForLabel()
+        updateView()
     }
 
     private fun showFilterTitleDialog() {

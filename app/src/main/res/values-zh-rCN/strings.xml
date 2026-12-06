@@ -668,7 +668,7 @@
     <string name="ad_pause">暂停广告清理</string>
     <string name="ad_status">广告清理状态</string>
     <string name="ad_bulk_confirm">扫描带 other:extraneous ads 标签的已下载画廊的最后 %1$d 页，将含二维码的页面标记为广告并删除图片，保留原始页码。正常页面也可能有二维码，误判后可在该页长按菜单中刷新恢复。</string>
-    <string name="ad_page_placeholder">此页已被标记为广告，图片已删除。长按 → 刷新可恢复。</string>
+    <string name="ad_page_placeholder">广告页已删除</string>
     <string name="ad_mark_page">将此页标记为广告并删除图片</string>
     <string name="ad_mark_complete">标记整本已去广告</string>
     <string name="ad_scan_gallery">重新检查最后 %1$d 页二维码</string>
@@ -749,6 +749,9 @@
     <string name="tag_import_failed">扩展数据库导入失败</string>
     <string name="download_uploader_view">上传者视图</string>
     <string name="download_uploader_unknown">未知上传者</string>
+    <string name="download_views_title">视图模式</string>
+    <string name="download_views_reset">恢复普通列表</string>
+    <string name="download_view_invalid_combo">不支持该视图组合：仅支持单选视图，或 原作 + 角色 叠加</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>

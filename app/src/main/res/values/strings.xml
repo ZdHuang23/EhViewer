@@ -736,7 +736,7 @@
     <string name="ad_pause">Pause ad cleanup</string>
     <string name="ad_status">Ad cleanup status</string>
     <string name="ad_bulk_confirm">Scan the last %1$d pages of completed galleries tagged other:extraneous ads. Pages with QR codes will be marked and their images deleted. Page numbers remain intact. A normal page can also contain a QR code; use Refresh from its page menu to restore it.</string>
-    <string name="ad_page_placeholder">This page was marked as an ad; its image was deleted. Long-press → Refresh to restore.</string>
+    <string name="ad_page_placeholder">Ad page deleted</string>
     <string name="ad_mark_page">Mark this page as an ad and delete image</string>
     <string name="ad_mark_complete">Mark this gallery as cleaned</string>
     <string name="ad_scan_gallery">Recheck last %1$d pages for QR codes</string>
@@ -819,6 +819,9 @@
     <string name="tag_import_failed">Failed to import extension DB</string>
     <string name="download_uploader_view">Uploader view</string>
     <string name="download_uploader_unknown">Unknown uploader</string>
+    <string name="download_views_title">Views</string>
+    <string name="download_views_reset">Normal list</string>
+    <string name="download_view_invalid_combo">Unsupported view combination: select one view or Parody + Character</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>
