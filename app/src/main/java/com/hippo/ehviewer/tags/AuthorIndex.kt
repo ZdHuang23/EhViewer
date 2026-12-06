@@ -34,7 +34,7 @@ object AuthorIndex {
     private val characters = ConcurrentHashMap<Long, List<String>>()
     private val lookup = AuthorResolver.TagLookup { prefix, candidate -> EhTagDatabase.findCanonicalTag(prefix, candidate) }
 
-    fun parodyKeys(gid: Long): List<String> = parodies[gid].orEmpty()
+    fun parodyKeys(gid: Long): List<String> = parodies[gid].orEmpty().filterNot { it.equals("original", ignoreCase = true) }
 
     fun characterKeys(gid: Long): List<String> = characters[gid].orEmpty()
 
