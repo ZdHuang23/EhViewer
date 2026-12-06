@@ -29,4 +29,12 @@ class DownloadStorageTest {
         assertEquals(1002L, DownloadStorage.measure(uni).bytes)
         assertEquals(0, DownloadStorage.measure(uni).unknown)
     }
+
+    @Test fun handlesMissingFileDirectoryWithoutThrowing() = runBlocking {
+        val missing = File(temp.root, "does-not-exist")
+        val uni = UniFile.fromFile(missing)!!
+        val usage = DownloadStorage.measure(uni)
+        assertEquals(0L, usage.bytes)
+        assertEquals(0, usage.unknown)
+    }
 }

@@ -5,8 +5,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.NotFoundException
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.openInputStream
@@ -31,8 +31,8 @@ object QrPageDetector {
                 try {
                     reader.decodeWithState(BinaryBitmap(HybridBinarizer(luminance)))
                     return true
-                } catch (_: NotFoundException) {
-                    // Try inverted codes too.
+                } catch (_: ReaderException) {
+                    // Try inverted codes too, and ignore malformed/checksum-failed finder patterns.
                 } finally {
                     reader.reset()
                 }

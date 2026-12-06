@@ -267,9 +267,8 @@ data class ListUrlBuilder(
             }
             val blockTerms = com.hippo.ehviewer.Settings.enabledSearchBlockTerms()
                 .filter { term -> term.all { it.code < 128 } }
-            val extraExcludes = blockTerms.mapNotNull { term ->
-                val expr = if (term.contains(':') || term.endsWith('$')) "-$term" else "-\"$term\""
-                if (withLangKeyword.contains(term, ignoreCase = true)) null else expr
+            val extraExcludes = blockTerms.map { term ->
+                formatBlockExclude(term)
             }
             val effectiveKeyword = if (extraExcludes.isEmpty()) {
                 withLangKeyword
@@ -399,5 +398,21 @@ data class ListUrlBuilder(
         const val MODE_IMAGE_SEARCH = 0x4
         const val MODE_SUBSCRIPTION = 0x5
         const val MODE_TOPLIST = 0x6
+
+        internal fun formatBlockExclude(term: String): String {
+            val trimmed = term.trim()
+            if (trimmed.contains(':')) {
+                val ns = trimmed.substringBefore(':')
+                val tag = trimmed.substringAfter(':')
+                return if (tag.contains(' ')) {
+                    val exact = tag.endsWith('$')
+                    val body = if (exact) tag.dropLast(1) else tag
+                    "-$ns:\"$body${if (exact) "$" else ""}\""
+                } else {
+                    "-$trimmed"
+                }
+            }
+            return if (trimmed.endsWith('$')) "-$trimmed" else "-\"$trimmed\""
+        }
     }
 }

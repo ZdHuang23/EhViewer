@@ -168,18 +168,16 @@ object EhEngine {
         url: String,
         filter: Boolean,
     ) {
-        // Filter title, uploader, language, and global category exclusion
+        val langFilter = if (filter) Settings.searchLanguageFilter else 0
+        val blockTerms = if (filter) Settings.enabledSearchBlockTerms() else emptyList()
+        // Filter title, uploader, and global category exclusion before API enrichment
         if (filter) {
             val allowedCategory = Settings.searchCategory
             val filterCategory = !url.contains("f_cats=") &&
                 allowedCategory != EhUtils.NONE &&
                 allowedCategory != EhUtils.ALL_CATEGORY
-            val langFilter = Settings.searchLanguageFilter
-            val blockTerms = Settings.enabledSearchBlockTerms()
             list.removeAll {
                 (filterCategory && it.category and EhUtils.ALL_CATEGORY != 0 && it.category and allowedCategory == 0) ||
-                    (langFilter == 1 && it.simpleLanguage != "ZH") ||
-                    (langFilter == 2 && it.simpleLanguage != "ZH" && it.simpleLanguage != "JA" && !it.simpleLanguage.isNullOrBlank()) ||
                     matchesSearchBlocklist(it, blockTerms) ||
                     !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it)
             }
@@ -202,25 +200,32 @@ object EhEngine {
                 missingUploader = true
             }
         }
-        val blockTerms = if (filter) Settings.enabledSearchBlockTerms() else emptyList()
         val needApi = (Settings.listMode == com.hippo.ehviewer.ui.scene.GalleryAdapter.TYPE_LIST && missingUploader) ||
-            filter && (sEhFilter.needTags() || blockTerms.isNotEmpty()) && !hasTags ||
+            filter && (sEhFilter.needTags() || blockTerms.isNotEmpty() || langFilter != 0) && !hasTags ||
             Settings.showGalleryPages && !hasPages || hasRated
         if (needApi) {
             fillGalleryListByApi(list, url)
         }
 
-        // Filter tag
+        // Filter tag and language after API enrichment
         if (filter) {
             // Thumbnail mode need filter uploader again
             list.removeAll {
-                matchesSearchBlocklist(it, blockTerms) ||
+                matchesLanguageFilter(it, langFilter) ||
+                    matchesSearchBlocklist(it, blockTerms) ||
                     !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
             }
         }
     }
 
-    private fun matchesSearchBlocklist(gi: GalleryInfo, blockTerms: List<String>): Boolean {
+    internal fun matchesLanguageFilter(gi: GalleryInfo, langFilter: Int): Boolean = when (langFilter) {
+        1 -> gi.simpleLanguage != "ZH" && gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) } != true
+        2 -> gi.simpleLanguage != "ZH" && gi.simpleLanguage != "JA" && !gi.simpleLanguage.isNullOrBlank() &&
+            gi.simpleTags?.any { it.equals("language:chinese", ignoreCase = true) || it.equals("language:japanese", ignoreCase = true) } != true
+        else -> false
+    }
+
+    internal fun matchesSearchBlocklist(gi: GalleryInfo, blockTerms: List<String>): Boolean {
         if (blockTerms.isEmpty()) return false
         val title = gi.title.orEmpty()
         val titleJpn = gi.titleJpn.orEmpty()
@@ -271,19 +276,30 @@ object EhEngine {
                         ).build()
                         runCatching {
                             EhRequestBuilder(u, EhUrl.referer).executeAndParsingWith(GalleryListParser::parse).galleryInfoList
-                        }.getOrDefault(emptyList())
+                        }
                     }
                 }
             }
         }
         val seen = HashSet<Long>()
         val merged = ArrayList<GalleryInfo>()
+        var succeeded = 0
+        var firstError: Throwable? = null
         for (deferred in perUploader) {
-            for (gi in deferred.await()) {
-                if (seen.add(gi.gid)) {
-                    merged.add(gi)
+            val res = deferred.await()
+            if (res.isSuccess) {
+                succeeded++
+                for (gi in res.getOrThrow()) {
+                    if (seen.add(gi.gid)) {
+                        merged.add(gi)
+                    }
                 }
+            } else if (firstError == null) {
+                firstError = res.exceptionOrNull()
             }
+        }
+        if (succeeded == 0 && firstError != null) {
+            throw firstError
         }
         merged.sortByDescending { it.gid }
         fillGalleryList(merged, EhUrl.host, true)

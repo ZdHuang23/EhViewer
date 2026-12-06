@@ -1044,7 +1044,7 @@ class GalleryActivity :
         if (ACTION_EH == mAction && !Settings.getDownloadOriginImage(false)) {
             items.add(getString(R.string.page_menu_download_original))
         }
-        (mGalleryProvider as? EhGalleryProvider)?.let { provider ->
+        (mGalleryProvider as? EhGalleryProvider)?.takeIf { it.isReady }?.let { provider ->
             val tailPages = Settings.adTailPages
             val record = provider.adRecord
             val tail = com.hippo.ehviewer.ads.AdRecord.tail(record.pages, tailPages).toSet()
@@ -1056,7 +1056,9 @@ class GalleryActivity :
             )
             items.add(getString(R.string.ad_mark_page))
             items.add(getString(R.string.ad_mark_complete))
-            items.add(scanGalleryLabel)
+            if (provider.canScanAds) {
+                items.add(scanGalleryLabel)
+            }
         }
         pageDialogListener(builder, items.toTypedArray(), page)
         builder.show()

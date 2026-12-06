@@ -52,6 +52,11 @@ class AdPageStore(private val root: File) {
         return next
     }
 
+    fun recordedGids(): Set<Long> = root.listFiles()
+        ?.mapNotNull { file -> file.name.takeIf { it.endsWith(".json") }?.removeSuffix(".json")?.toLongOrNull() }
+        ?.toSet()
+        .orEmpty()
+
     companion object {
         const val SIDECAR = ".ehviewer-ads.json"
     }

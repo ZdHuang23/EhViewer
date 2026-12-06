@@ -424,7 +424,7 @@ object DownloadManager : OnSpiderListener {
 
         // Notify
         for (l in mDownloadInfoListeners) {
-            l!!.onAdd(info, list, list.size - 1)
+            l!!.onAdd(info, list, 0)
         }
     }
 
@@ -440,7 +440,7 @@ object DownloadManager : OnSpiderListener {
         mAllInfoMap.put(info.gid, info)
         EhDB.putDownloadInfo(info)
         for (l in mDownloadInfoListeners) {
-            l!!.onAdd(info, list, list.size - 1)
+            l!!.onAdd(info, list, 0)
         }
     }
 

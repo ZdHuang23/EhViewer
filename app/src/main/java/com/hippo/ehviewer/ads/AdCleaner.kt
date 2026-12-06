@@ -74,11 +74,17 @@ object AdCleaner {
         val key = getImageKey(gid, index)
         val cached = EhApplication.imageCache.openSnapshot(key)?.use { true } == true
         val cacheRemoved = EhApplication.imageCache.remove(key)
-        val dir = SpiderDen.getGalleryDownloadDir(gid) ?: return Deletion(cacheRemoved, !cached || cacheRemoved)
-        val prefix = SpiderDen.perFilename(index, null)
-        val files = checkNotNull(dir.listFiles()) { "Cannot list download directory" }
-            .filter { it.isFile && it.name?.substringBeforeLast('.') == prefix }
+        val dir = SpiderDen.getGalleryDownloadDir(gid)
+        val disk = deleteImagesFromDir(dir, index)
+        return Deletion(disk.removed || cacheRemoved, disk.complete && (!cached || cacheRemoved))
+    }
+
+    internal fun deleteImagesFromDir(dir: UniFile?, index: Int): Deletion {
+        if (dir == null || !dir.exists()) return Deletion(false, true)
+        val prefix = SpiderDen.perFilename(index, "")
+        val listed = dir.listFiles() ?: return Deletion(false, false)
+        val files = listed.filter { it.isFile && it.name?.substringBeforeLast('.') == prefix }
         val deleted = files.count { it.delete() }
-        return Deletion(deleted > 0 || cacheRemoved, deleted == files.size && (!cached || cacheRemoved))
+        return Deletion(deleted > 0, deleted == files.size)
     }
 }

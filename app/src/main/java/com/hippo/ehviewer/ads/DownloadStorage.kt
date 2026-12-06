@@ -15,22 +15,23 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 object DownloadStorage {
     data class Usage(val bytes: Long, val unknown: Int)
 
     private const val MAX_CONCURRENCY = 8
 
-    suspend fun measure(root: UniFile, context: Context? = null): Usage {
+    suspend fun measure(root: UniFile, context: Context? = null): Usage = withContext(Dispatchers.IO) {
         val uri = root.uri
         val localFile = if (uri.scheme == "file") uri.path?.let { File(it) }?.takeIf { it.exists() } else null
         if (localFile != null) {
-            return measureLocalFile(localFile)
+            return@withContext measureLocalFile(localFile)
         }
         if (context != null && runCatching { DocumentsContract.isTreeUri(uri) }.getOrDefault(false)) {
-            return measureSafTree(context, uri)
+            return@withContext measureSafTree(context, uri)
         }
-        return measureUniFileParallel(root)
+        measureUniFileParallel(root)
     }
 
     private suspend fun measureLocalFile(root: File): Usage = coroutineScope {
@@ -41,7 +42,7 @@ object DownloadStorage {
         suspend fun walk(dir: File) {
             currentCoroutineContext().ensureActive()
             val children = semaphore.withPermit {
-                with(Dispatchers.IO) { dir.listFiles() }
+                withContext(Dispatchers.IO) { dir.listFiles() }
             }
             if (children == null) {
                 unknown.incrementAndGet()

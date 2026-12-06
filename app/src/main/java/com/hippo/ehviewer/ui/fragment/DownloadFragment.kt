@@ -138,7 +138,9 @@ class DownloadFragment : BasePreferenceFragment() {
             findPreference<SwitchPreferenceCompat>(key)?.setOnPreferenceChangeListener { _, value ->
                 if (key == "tag_auto_sync" && value == true || key == "tag_sync_paused" && value == false) {
                     // Post until the preference value has been committed.
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { TagSyncWorker.schedule(requireContext()) }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (isAdded) TagSyncWorker.schedule(requireContext())
+                    }
                 }
                 true
             }
@@ -187,8 +189,10 @@ class DownloadFragment : BasePreferenceFragment() {
             findPreference<SwitchPreferenceCompat>(key)?.setOnPreferenceChangeListener { _, value ->
                 if (key == "ad_auto" && value == true || key == "ad_paused" && value == false) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (key == "ad_auto") TagSyncWorker.schedule(requireContext(), seed = true)
-                        com.hippo.ehviewer.ads.AdCleanupWorker.schedule(requireContext())
+                        if (isAdded) {
+                            if (key == "ad_auto") TagSyncWorker.schedule(requireContext(), seed = true)
+                            com.hippo.ehviewer.ads.AdCleanupWorker.schedule(requireContext())
+                        }
                     }
                 }
                 android.os.Handler(android.os.Looper.getMainLooper()).post { if (isAdded) refreshAdStatus() }
@@ -208,11 +212,19 @@ class DownloadFragment : BasePreferenceFragment() {
             }
         }
         findPreference<Preference>("tag_export_db")?.setOnPreferenceClickListener {
-            exportTagDbLauncher.launch("eh_tags.db")
+            try {
+                exportTagDbLauncher.launch("eh_tags.db")
+            } catch (_: android.content.ActivityNotFoundException) {
+                showTip(R.string.error_cant_find_activity, com.hippo.ehviewer.ui.scene.BaseScene.LENGTH_SHORT)
+            }
             true
         }
         findPreference<Preference>("tag_import_db")?.setOnPreferenceClickListener {
-            importTagDbLauncher.launch(arrayOf("*/*"))
+            try {
+                importTagDbLauncher.launch(arrayOf("*/*"))
+            } catch (_: android.content.ActivityNotFoundException) {
+                showTip(R.string.error_cant_find_activity, com.hippo.ehviewer.ui.scene.BaseScene.LENGTH_SHORT)
+            }
             true
         }
     }

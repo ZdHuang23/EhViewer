@@ -88,7 +88,8 @@ object EhTagDatabase {
         return index[normalized]
     }
 
-    private fun buildCanonicalIndex(prefix: String, group: TagGroup): Map<String, String> {
+    private fun buildCanonicalIndex(prefix: String, group: TagGroup): Map<String, String> = synchronized(this) {
+        canonicalIndex[prefix]?.let { return it }
         val map = HashMap<String, String>(group.size * 2)
         for ((key, value) in group) {
             val normKey = key.removeSpace().lowercase()
@@ -97,7 +98,7 @@ object EhTagDatabase {
             if (normVal.isNotEmpty()) map.putIfAbsent(normVal, key)
         }
         canonicalIndex = canonicalIndex + (prefix to map)
-        return map
+        map
     }
 
     fun getTranslation(prefix: String? = NAMESPACE_PREFIX, tag: String?): String? = tagGroups[prefix]?.get(tag)?.trim()?.takeIf { it.isNotEmpty() }

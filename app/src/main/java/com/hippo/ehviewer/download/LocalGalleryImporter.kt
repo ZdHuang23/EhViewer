@@ -23,6 +23,8 @@ import com.hippo.unifile.openOutputStream
 import com.hippo.yorozuya.FileUtils
 import java.nio.channels.Channels
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object LocalGalleryImporter {
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
@@ -66,63 +68,81 @@ object LocalGalleryImporter {
         return if (ext in IMAGE_EXTS) ".$ext" else null
     }
 
-    fun importArchive(context: Context, uri: Uri, title: String, label: String?): DownloadInfo? {
-        val gid = allocateLocalGid()
-        val safeName = "$gid-${title.take(64)}"
-        val dir = SpiderDen.perSafeDownloadDir(gid, safeName) ?: return null
+    suspend fun importArchive(context: Context, uri: Uri, title: String, label: String?): DownloadInfo? {
+        val (gid, dir) = withContext(Dispatchers.Main) {
+            val allocated = allocateLocalGid()
+            val safeName = "$allocated-${title.take(64)}"
+            allocated to SpiderDen.perSafeDownloadDir(allocated, safeName)
+        }
+        if (dir == null) return null
         var pageCount = 0
         var firstThumbUri: String? = null
         val success = synchronized(archiveLock) {
-            val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return@synchronized false
-            pfd.use {
-                try {
-                    val count = openArchive(it.fd, it.statSize, true)
-                    if (count <= 0) return@synchronized false
-                    if (needPassword()) {
-                        val unlocked = Settings.archivePasswds?.any { pwd -> providePassword(pwd) } == true
-                        if (!unlocked) return@synchronized false
-                    }
-                    for (i in 0 until count) {
-                        val entryName = getFilename(i)
-                        val ext = imageExtension(entryName) ?: continue
-                        val buf = extractToByteBuffer(i) ?: continue
-                        try {
-                            val target = dir.createFile(SpiderDen.perFilename(pageCount, ext)) ?: continue
-                            target.openOutputStream().use { os ->
-                                Channels.newChannel(os).write(buf)
-                            }
-                            if (firstThumbUri == null) {
-                                firstThumbUri = target.uri.toString()
-                            }
-                            pageCount++
-                        } finally {
-                            releaseByteBuffer(buf)
+            runCatching {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching false
+                pfd.use {
+                    try {
+                        val count = openArchive(it.fd, it.statSize, true)
+                        if (count <= 0) return@runCatching false
+                        if (needPassword()) {
+                            val unlocked = Settings.archivePasswds?.any { pwd -> providePassword(pwd) } == true
+                            if (!unlocked) return@runCatching false
                         }
+                        val entries = (0 until count).mapNotNull { i ->
+                            val entryName = getFilename(i)
+                            val ext = imageExtension(entryName) ?: return@mapNotNull null
+                            Triple(i, entryName, ext)
+                        }.sortedBy { it.second.lowercase(Locale.US) }
+                        for ((i, _, ext) in entries) {
+                            val buf = extractToByteBuffer(i) ?: continue
+                            try {
+                                runCatching {
+                                    val target = dir.createFile(SpiderDen.perFilename(pageCount, ext)) ?: return@runCatching
+                                    target.openOutputStream().use { os ->
+                                        val ch = Channels.newChannel(os)
+                                        while (buf.hasRemaining()) {
+                                            ch.write(buf)
+                                        }
+                                    }
+                                    if (firstThumbUri == null) {
+                                        firstThumbUri = target.uri.toString()
+                                    }
+                                    pageCount++
+                                }
+                            } finally {
+                                releaseByteBuffer(buf)
+                            }
+                        }
+                        pageCount > 0
+                    } finally {
+                        closeArchive()
                     }
-                    pageCount > 0
-                } finally {
-                    closeArchive()
                 }
-            }
+            }.getOrDefault(false)
         }
         if (!success || pageCount == 0) {
             dir.delete()
-            DownloadManager.removeDownloadDirname(gid)
+            withContext(Dispatchers.Main) {
+                DownloadManager.removeDownloadDirname(gid)
+            }
             return null
         }
         return finalizeImportedGallery(gid, dir, title, label, pageCount, firstThumbUri)
     }
 
-    fun importFolder(context: Context, treeUri: Uri, title: String, label: String?): DownloadInfo? {
+    suspend fun importFolder(context: Context, treeUri: Uri, title: String, label: String?): DownloadInfo? {
         val srcDir = UniFile.fromTreeUri(context, treeUri) ?: return null
         val imageFiles = ArrayList<Pair<UniFile, String>>()
         collectImages(srcDir, imageFiles)
         if (imageFiles.isEmpty()) return null
         imageFiles.sortBy { it.first.name?.lowercase(Locale.US).orEmpty() }
 
-        val gid = allocateLocalGid()
-        val safeName = "$gid-${title.take(64)}"
-        val dir = SpiderDen.perSafeDownloadDir(gid, safeName) ?: return null
+        val (gid, dir) = withContext(Dispatchers.Main) {
+            val allocated = allocateLocalGid()
+            val safeName = "$allocated-${title.take(64)}"
+            allocated to SpiderDen.perSafeDownloadDir(allocated, safeName)
+        }
+        if (dir == null) return null
         var pageCount = 0
         var firstThumbUri: String? = null
         for ((src, ext) in imageFiles) {
@@ -141,7 +161,9 @@ object LocalGalleryImporter {
         }
         if (pageCount == 0) {
             dir.delete()
-            DownloadManager.removeDownloadDirname(gid)
+            withContext(Dispatchers.Main) {
+                DownloadManager.removeDownloadDirname(gid)
+            }
             return null
         }
         return finalizeImportedGallery(gid, dir, title, label, pageCount, firstThumbUri)
@@ -163,7 +185,7 @@ object LocalGalleryImporter {
         }
     }
 
-    private fun finalizeImportedGallery(
+    private suspend fun finalizeImportedGallery(
         gid: Long,
         dir: UniFile,
         title: String,
@@ -195,7 +217,9 @@ object LocalGalleryImporter {
             this.time = System.currentTimeMillis()
             this.label = label
         }
-        DownloadManager.addLocalDownload(info)
+        withContext(Dispatchers.Main) {
+            DownloadManager.addLocalDownload(info)
+        }
         return info
     }
 }

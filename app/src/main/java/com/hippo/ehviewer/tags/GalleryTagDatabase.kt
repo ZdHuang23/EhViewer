@@ -66,7 +66,7 @@ abstract class GalleryTagDao {
     @Query("SELECT gid FROM gallery_tags WHERE namespace = :namespace AND name = :name")
     abstract suspend fun matching(namespace: String, name: String): List<Long>
 
-    @Query("SELECT DISTINCT 0 AS gid, namespace, name FROM gallery_tags WHERE (:namespace IS NULL OR namespace = :namespace) AND name LIKE :pattern LIMIT 25")
+    @Query("SELECT DISTINCT 0 AS gid, namespace, name FROM gallery_tags WHERE (:namespace IS NULL OR namespace = :namespace) AND name LIKE :pattern ESCAPE '\\' LIMIT 25")
     abstract suspend fun suggest(namespace: String?, pattern: String): List<GalleryTag>
 
     @Query("SELECT * FROM gallery_tags")
@@ -205,20 +205,48 @@ abstract class GalleryTagDatabase : RoomDatabase() {
 
         fun importDb(context: Context, uri: android.net.Uri): Boolean = synchronized(this) {
             val appCtx = context.applicationContext
-            runCatching {
+            val dbFile = appCtx.getDatabasePath("eh_tags.db")
+            dbFile.parentFile?.mkdirs()
+            val tmpFile = java.io.File("${dbFile.path}.import.tmp")
+            try {
+                val copied = runCatching {
+                    appCtx.contentResolver.openInputStream(uri)?.use { inp ->
+                        tmpFile.outputStream().use { out -> inp.copyTo(out) }
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+                if (!copied || tmpFile.length() < 16L) return@synchronized false
+                val header = ByteArray(16)
+                tmpFile.inputStream().use { it.read(header) }
+                if (!header.contentEquals("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII))) {
+                    return@synchronized false
+                }
+                val validSchema = runCatching {
+                    android.database.sqlite.SQLiteDatabase.openDatabase(
+                        tmpFile.path,
+                        null,
+                        android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+                    ).use { sqlDb ->
+                        sqlDb.version in 1..3
+                    }
+                }.getOrDefault(false)
+                if (!validSchema) return@synchronized false
+
                 instance?.close()
                 instance = null
-                val dbFile = appCtx.getDatabasePath("eh_tags.db")
-                dbFile.parentFile?.mkdirs()
                 listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                     java.io.File("${dbFile.path}$suffix").delete()
                 }
-                appCtx.contentResolver.openInputStream(uri)?.use { inp ->
-                    dbFile.outputStream().use { out -> inp.copyTo(out) }
-                } ?: return@synchronized false
+                if (!tmpFile.renameTo(dbFile)) {
+                    tmpFile.inputStream().use { inp -> dbFile.outputStream().use { out -> inp.copyTo(out) } }
+                }
                 get(appCtx).openHelper.readableDatabase.version
                 true
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            } finally {
+                tmpFile.delete()
+            }
         }
     }
 }

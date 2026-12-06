@@ -174,8 +174,21 @@ class DownloadsScene :
             DownloadManager.getDownloadInfo(gid)?.let {
                 mLabel = it.label
                 authorViewMode = false
+                parodyViewMode = false
+                characterViewMode = false
+                uploaderViewMode = false
                 selectedAuthor = null
                 selectedAuthorTitle = null
+                selectedParody = null
+                selectedParodyTitle = null
+                selectedCharacter = null
+                selectedCharacterTitle = null
+                selectedUploader = null
+                selectedUploaderTitle = null
+                starredOnly = false
+                followedUploadersOnly = false
+                tagMatches = null
+                mType = -1
                 updateForLabel()
                 updateView()
 
@@ -419,10 +432,23 @@ class DownloadsScene :
 
     private fun onRestore(savedInstanceState: Bundle) {
         mLabel = savedInstanceState.getString(KEY_LABEL)
-        authorViewMode = savedInstanceState.getBoolean(KEY_AUTHOR_VIEW, false)
+        authorViewMode = savedInstanceState.getBoolean(KEY_AUTHOR_VIEW, authorViewMode)
         selectedAuthor = savedInstanceState.getString(KEY_SELECTED_AUTHOR)
         selectedAuthorTitle = savedInstanceState.getString(KEY_SELECTED_AUTHOR_TITLE)
+        parodyViewMode = savedInstanceState.getBoolean(KEY_PARODY_VIEW, parodyViewMode)
+        selectedParody = savedInstanceState.getString(KEY_SELECTED_PARODY)
+        selectedParodyTitle = savedInstanceState.getString(KEY_SELECTED_PARODY_TITLE)
+        characterViewMode = savedInstanceState.getBoolean(KEY_CHARACTER_VIEW, characterViewMode)
+        selectedCharacter = savedInstanceState.getString(KEY_SELECTED_CHARACTER)
+        selectedCharacterTitle = savedInstanceState.getString(KEY_SELECTED_CHARACTER_TITLE)
+        uploaderViewMode = savedInstanceState.getBoolean(KEY_UPLOADER_VIEW, uploaderViewMode)
+        selectedUploader = savedInstanceState.getString(KEY_SELECTED_UPLOADER)
+        selectedUploaderTitle = savedInstanceState.getString(KEY_SELECTED_UPLOADER_TITLE)
+        starredOnly = savedInstanceState.getBoolean(KEY_STARRED_ONLY, false)
+        followedUploadersOnly = savedInstanceState.getBoolean(KEY_FOLLOWED_ONLY, false)
+        mType = savedInstanceState.getInt(KEY_TYPE_FILTER, -1)
         savedAuthorScrollState = savedInstanceState.getParcelableCompat(KEY_AUTHOR_SCROLL_STATE)
+        savedSubScrollState = savedInstanceState.getParcelableCompat(KEY_SUB_SCROLL_STATE)
         updateForLabel()
     }
 
@@ -432,7 +458,20 @@ class DownloadsScene :
         outState.putBoolean(KEY_AUTHOR_VIEW, authorViewMode)
         outState.putString(KEY_SELECTED_AUTHOR, selectedAuthor)
         outState.putString(KEY_SELECTED_AUTHOR_TITLE, selectedAuthorTitle)
+        outState.putBoolean(KEY_PARODY_VIEW, parodyViewMode)
+        outState.putString(KEY_SELECTED_PARODY, selectedParody)
+        outState.putString(KEY_SELECTED_PARODY_TITLE, selectedParodyTitle)
+        outState.putBoolean(KEY_CHARACTER_VIEW, characterViewMode)
+        outState.putString(KEY_SELECTED_CHARACTER, selectedCharacter)
+        outState.putString(KEY_SELECTED_CHARACTER_TITLE, selectedCharacterTitle)
+        outState.putBoolean(KEY_UPLOADER_VIEW, uploaderViewMode)
+        outState.putString(KEY_SELECTED_UPLOADER, selectedUploader)
+        outState.putString(KEY_SELECTED_UPLOADER_TITLE, selectedUploaderTitle)
+        outState.putBoolean(KEY_STARRED_ONLY, starredOnly)
+        outState.putBoolean(KEY_FOLLOWED_ONLY, followedUploadersOnly)
+        outState.putInt(KEY_TYPE_FILTER, mType)
         outState.putParcelable(KEY_AUTHOR_SCROLL_STATE, savedAuthorScrollState)
+        outState.putParcelable(KEY_SUB_SCROLL_STATE, savedSubScrollState)
     }
 
     override fun onCreateViewWithToolbar(
@@ -685,11 +724,19 @@ class DownloadsScene :
                 return true
             }
             R.id.action_import_archive -> {
-                pickArchiveLauncher.launch(arrayOf("application/zip", "application/x-cbz", "application/x-rar-compressed", "application/x-7z-compressed", "application/octet-stream", "*/*"))
+                try {
+                    pickArchiveLauncher.launch(arrayOf("application/zip", "application/x-cbz", "application/x-rar-compressed", "application/x-7z-compressed", "application/octet-stream", "*/*"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    showTip(R.string.error_cant_find_activity, LENGTH_SHORT)
+                }
                 return true
             }
             R.id.action_import_folder -> {
-                pickFolderLauncher.launch(null)
+                try {
+                    pickFolderLauncher.launch(null)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    showTip(R.string.error_cant_find_activity, LENGTH_SHORT)
+                }
                 return true
             }
             R.id.action_reset_reading_progress -> {
@@ -1001,15 +1048,20 @@ class DownloadsScene :
             if (collectDownloadInfo) {
                 downloadInfoList = LinkedList()
             }
-            recyclerView.checkedItemPositions?.let {
-                for (i in 0 until it.size) {
-                    if (it.valueAt(i)) {
-                        val info = list[it.keyAt(i)]
-                        if (collectDownloadInfo) {
-                            downloadInfoList!!.add(info)
-                        }
-                        if (collectGid) {
-                            gidList!!.add(info.gid)
+            if (!isFolderLevel()) {
+                recyclerView.checkedItemPositions?.let {
+                    for (i in 0 until it.size) {
+                        if (it.valueAt(i)) {
+                            val pos = it.keyAt(i)
+                            if (pos in list.indices) {
+                                val info = list[pos]
+                                if (collectDownloadInfo) {
+                                    downloadInfoList!!.add(info)
+                                }
+                                if (collectGid) {
+                                    gidList!!.add(info.gid)
+                                }
+                            }
                         }
                     }
                 }
@@ -1094,9 +1146,9 @@ class DownloadsScene :
         showTextFilterDialog(getString(R.string.local_import_title), suggested) { title ->
             val targetLabel = mLabel?.takeIf { it != getString(R.string.default_download_label_name) }
             showTip(R.string.local_importing, LENGTH_SHORT)
-            lifecycleScope.launchUI {
+            val appCtx = ctx.applicationContext
+            viewLifecycleOwner.lifecycleScope.launchUI {
                 val imported = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val appCtx = ctx.applicationContext
                     val info = if (isFolder) {
                         com.hippo.ehviewer.download.LocalGalleryImporter.importFolder(appCtx, uri, title, targetLabel)
                     } else {
@@ -1107,12 +1159,13 @@ class DownloadsScene :
                     }
                     info
                 }
+                val activeCtx = context ?: return@launchUI
                 if (imported == null) {
                     showTip(R.string.local_import_failed, LENGTH_LONG)
                 } else {
                     updateForLabel()
                     updateView()
-                    com.hippo.ehviewer.tags.LocalTagEditDialog(ctx, imported, lifecycleScope) {
+                    com.hippo.ehviewer.tags.LocalTagEditDialog(activeCtx, imported, viewLifecycleOwner.lifecycleScope) {
                         updateForLabel()
                         updateView()
                     }.show()
@@ -1125,12 +1178,20 @@ class DownloadsScene :
         if (mList !== list) {
             return
         }
+        if (isFolderLevel()) {
+            updateForLabel()
+            updateView()
+            return
+        }
         mAdapter?.notifyItemInserted(position)
         updateView()
     }
 
     override fun onUpdate(info: DownloadInfo, list: List<DownloadInfo>) {
         if (null == mList) {
+            return
+        }
+        if (isFolderLevel()) {
             return
         }
         val index = mList!!.indexOf(info)
@@ -1169,6 +1230,11 @@ class DownloadsScene :
 
     override fun onRemove(info: DownloadInfo, list: List<DownloadInfo>, position: Int) {
         if (mList !== list) {
+            return
+        }
+        if (isFolderLevel()) {
+            updateForLabel()
+            updateView()
             return
         }
         mAdapter?.notifyItemRemoved(position)
@@ -1739,7 +1805,9 @@ class DownloadsScene :
                 if (mainActivity != null && mRecyclerView != null && mList != null) {
                     val index = holder.bindingAdapterPosition
                     if (mRecyclerView!!.isInCustomChoice) {
-                        mRecyclerView!!.toggleItemChecked(index)
+                        if (index != RecyclerView.NO_POSITION) {
+                            mRecyclerView!!.toggleItemChecked(index)
+                        }
                     } else {
                         if (index in 0 until mList!!.size) {
                             val intent = Intent(mainActivity!!, GalleryActivity::class.java)
@@ -1751,11 +1819,12 @@ class DownloadsScene :
                 }
             }
             holder.itemView.setOnLongClickListener {
-                if (mRecyclerView != null) {
+                val index = holder.bindingAdapterPosition
+                if (mRecyclerView != null && index != RecyclerView.NO_POSITION) {
                     if (!mRecyclerView!!.isInCustomChoice) {
                         mRecyclerView!!.intoCustomChoiceMode()
                     }
-                    mRecyclerView!!.toggleItemChecked(holder.bindingAdapterPosition)
+                    mRecyclerView!!.toggleItemChecked(index)
                     return@setOnLongClickListener true
                 }
                 return@setOnLongClickListener false
@@ -1964,7 +2033,20 @@ class DownloadsScene :
         private const val KEY_AUTHOR_VIEW = "author_view"
         private const val KEY_SELECTED_AUTHOR = "selected_author"
         private const val KEY_SELECTED_AUTHOR_TITLE = "selected_author_title"
+        private const val KEY_PARODY_VIEW = "parody_view"
+        private const val KEY_SELECTED_PARODY = "selected_parody"
+        private const val KEY_SELECTED_PARODY_TITLE = "selected_parody_title"
+        private const val KEY_CHARACTER_VIEW = "character_view"
+        private const val KEY_SELECTED_CHARACTER = "selected_character"
+        private const val KEY_SELECTED_CHARACTER_TITLE = "selected_character_title"
+        private const val KEY_UPLOADER_VIEW = "uploader_view"
+        private const val KEY_SELECTED_UPLOADER = "selected_uploader"
+        private const val KEY_SELECTED_UPLOADER_TITLE = "selected_uploader_title"
+        private const val KEY_STARRED_ONLY = "starred_only"
+        private const val KEY_FOLLOWED_ONLY = "followed_only"
+        private const val KEY_TYPE_FILTER = "type_filter"
         private const val KEY_AUTHOR_SCROLL_STATE = "author_scroll_state"
+        private const val KEY_SUB_SCROLL_STATE = "sub_scroll_state"
         private const val LABEL_OFFSET = 2
         private const val PAYLOAD_STATE = 0
         private const val TYPE_LIST = 0

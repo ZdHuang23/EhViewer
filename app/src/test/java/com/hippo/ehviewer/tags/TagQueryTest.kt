@@ -38,4 +38,9 @@ class TagQueryTest {
     fun unsupportedQualifierIsRejected() {
         TagQuery.parse("uploader:someone")
     }
+
+    @Test fun miscNamespaceIsSupported() {
+        val miscTags = listOf(GalleryTag(1, "misc", "pixel art"))
+        assertTrue(TagQuery.parse("misc:pixel_art$").matches(miscTags))
+    }
 }

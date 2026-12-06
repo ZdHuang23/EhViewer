@@ -68,19 +68,19 @@ object AuthorIndex {
 
     suspend fun toggleStar(context: Context, gid: Long): Boolean {
         val next = !isStarred(gid)
-        starredGids[gid] = next
         GalleryTagDatabase.get(context).stats().setStarred(gid, next)
+        starredGids[gid] = next
         return next
     }
 
     suspend fun recordOpen(context: Context, gid: Long) {
-        if (gid <= 0) return
+        if (gid == 0L) return
         val next = GalleryTagDatabase.get(context).stats().recordOpen(gid)
         openCounts[gid] = next
     }
 
-    suspend fun onTagsSaved(context: Context, gid: Long, tags: List<GalleryTag>) {
-        val info = EhDB.allDownloadInfo.firstOrNull { it.gid == gid }
+    suspend fun onTagsSaved(context: Context, gid: Long, tags: List<GalleryTag>, downloadInfo: DownloadInfo? = null) {
+        val info = downloadInfo ?: EhDB.allDownloadInfo.firstOrNull { it.gid == gid }
         val artistTags = tags.filter { it.namespace == "artist" }.map { it.name }
         val groupTags = tags.filter { it.namespace == "group" }.map { it.name }
         val resolved = AuthorResolver.resolve(artistTags, groupTags, info?.title, info?.titleJpn, lookup, Settings.authorBlacklistSet())
@@ -94,15 +94,20 @@ object AuthorIndex {
 
     suspend fun sync(context: Context, downloads: List<DownloadInfo>, forceRebuild: Boolean = false) {
         val db = GalleryTagDatabase.get(context)
+        openCounts.clear()
+        starredGids.clear()
         for (stat in db.stats().all()) {
             openCounts[stat.gid] = stat.openCount
             starredGids[stat.gid] = stat.starred
         }
+        authors.clear()
         val existing = if (forceRebuild) emptyMap() else db.authors().all().associateBy { it.gid }
         authors.putAll(existing)
+        parodies.clear()
         db.tags().allParodyTags().groupBy { it.gid }.forEach { (gid, list) ->
             parodies[gid] = list.map { it.name }.distinct()
         }
+        characters.clear()
         db.tags().allCharacterTags().groupBy { it.gid }.forEach { (gid, list) ->
             characters[gid] = list.map { it.name }.distinct()
         }
@@ -121,7 +126,7 @@ object AuthorIndex {
             val groupTags = gidTags.filter { it.namespace == "group" }.map { it.name }
             val hasTag = artistTags.isNotEmpty() || groupTags.isNotEmpty()
             val old = existing[gid]
-            val needsUpdate = forceRebuild || old == null || (hasTag && old.source != "tag")
+            val needsUpdate = forceRebuild || old == null || (hasTag && old.source != "tag") || (!hasTag && old.source == "tag")
             if (needsUpdate) {
                 val resolved = AuthorResolver.resolve(artistTags, groupTags, info.title, info.titleJpn, lookup, blacklist)
                 val row = GalleryAuthor(gid, resolved.authorKey, resolved.artist, resolved.groupName, resolved.source, now)
@@ -136,12 +141,12 @@ object AuthorIndex {
 
     fun selectCover(galleries: List<DownloadInfo>): DownloadInfo {
         require(galleries.isNotEmpty())
-        return galleries.maxWith(
-            compareBy<DownloadInfo> { openCount(it.gid) }
-                .thenBy { it.rating >= 0f }
-                .thenBy { it.rating }
-                .thenBy { -galleries.indexOf(it) },
-        )
+        return galleries.withIndex().maxWith(
+            compareBy<IndexedValue<DownloadInfo>> { openCount(it.value.gid) }
+                .thenBy { it.value.rating >= 0f }
+                .thenBy { it.value.rating }
+                .thenBy { -it.index },
+        ).value
     }
 
     fun weightedScore(galleries: List<DownloadInfo>): Double {

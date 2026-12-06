@@ -160,4 +160,20 @@ class AdCleanerTest {
         }, { _, _ -> error("No deletion") }, { _, _ -> })
         assertEquals(8, calls)
     }
+
+    @Test fun deleteImagesFromDirMatchesPerFilenamePrefixAndHandlesMissingDir() {
+        val dir = gallery(3)
+        val uni = UniFile.fromFile(dir)!!
+        val deletion = AdCleaner.deleteImagesFromDir(uni, 1)
+        assertTrue(deletion.removed)
+        assertTrue(deletion.complete)
+        assertTrue(File(dir, "00000001.jpg").exists())
+        assertFalse(File(dir, "00000002.jpg").exists())
+        assertTrue(File(dir, "00000003.jpg").exists())
+
+        val missing = UniFile.fromFile(File(dir, "missing-subdir"))!!
+        val missingDeletion = AdCleaner.deleteImagesFromDir(missing, 0)
+        assertFalse(missingDeletion.removed)
+        assertTrue(missingDeletion.complete)
+    }
 }

@@ -150,7 +150,7 @@ object Settings {
     const val KEY_AD_TAIL_PAGES = "ad_tail_pages"
     const val DEFAULT_AD_TAIL_PAGES = com.hippo.ehviewer.ads.AdRecord.DEFAULT_TAIL_PAGES
     const val KEY_SEARCH_CATEGORY = "search_category"
-    private const val DEFAULT_SEARCH_CATEGORY = com.hippo.ehviewer.client.EhUtils.ALL_CATEGORY
+    private const val DEFAULT_SEARCH_CATEGORY = 0
     const val KEY_AUTHOR_VIEW_SORT = "author_view_sort"
     private const val DEFAULT_AUTHOR_VIEW_SORT = 0
 
@@ -959,28 +959,10 @@ object Settings {
         get() = getString(KEY_CHARACTER_VIEW_SELECTED_TITLE, null)
         set(value) = putString(KEY_CHARACTER_VIEW_SELECTED_TITLE, value)
 
-    fun getSearchBlockRules(): List<Pair<String, Boolean>> {
-        val raw = getString(KEY_SEARCH_TAG_BLOCKLIST, DEFAULT_SEARCH_TAG_BLOCKLIST) ?: DEFAULT_SEARCH_TAG_BLOCKLIST
-        return raw.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .mapNotNull { line ->
-                val idx = line.indexOf('|')
-                if (idx == 1 && (line[0] == '0' || line[0] == '1')) {
-                    val term = line.substring(2).trim()
-                    if (term.isNotEmpty()) term to (line[0] == '1') else null
-                } else {
-                    line to true
-                }
-            }
-            .toList()
-    }
+    fun getSearchBlockRules(): List<Pair<String, Boolean>> = parseToggleRules(getString(KEY_SEARCH_TAG_BLOCKLIST, DEFAULT_SEARCH_TAG_BLOCKLIST) ?: DEFAULT_SEARCH_TAG_BLOCKLIST)
 
     fun putSearchBlockRules(rules: List<Pair<String, Boolean>>) {
-        val serialized = rules
-            .filter { it.first.isNotBlank() }
-            .joinToString("\n") { (term, enabled) -> "${if (enabled) "1" else "0"}|${term.trim()}" }
-        putString(KEY_SEARCH_TAG_BLOCKLIST, serialized)
+        putString(KEY_SEARCH_TAG_BLOCKLIST, serializeToggleRules(rules))
     }
 
     fun enabledSearchBlockTerms(): List<String> = getSearchBlockRules()

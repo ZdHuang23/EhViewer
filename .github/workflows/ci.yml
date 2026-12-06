@@ -41,9 +41,16 @@ jobs:
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
 
       - name: Publish Direct APK
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/ad-page-cleanup')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view dev-latest >/dev/null 2>&1 || gh release create dev-latest --prerelease --title "Dev Latest (arm64-v8a)" --notes "Latest CI build from ${{ github.ref_name }} (${{ github.sha }})"
+          NOTES_FILE=$(mktemp)
+          cat docs/release-notes-dev.md > "$NOTES_FILE"
+          printf '\n---\nBuild: `%s` (`%s`)\n' "${{ github.ref_name }}" "${{ github.sha }}" >> "$NOTES_FILE"
+          if gh release view dev-latest >/dev/null 2>&1; then
+            gh release edit dev-latest --title "Dev Latest (arm64-v8a)" --notes-file "$NOTES_FILE"
+          else
+            gh release create dev-latest --prerelease --title "Dev Latest (arm64-v8a)" --notes-file "$NOTES_FILE"
+          fi
           gh release upload dev-latest app/build/outputs/apk/release/app-arm64-v8a-release.apk --clobber

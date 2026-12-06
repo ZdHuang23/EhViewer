@@ -324,13 +324,16 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
+    val canScanAds get() = SpiderDen.getGalleryDownloadDir(galleryInfo.gid) != null
+
     suspend fun scanAds(recheck: Boolean) {
+        val dir = SpiderDen.getGalleryDownloadDir(galleryInfo.gid) ?: return
         if (recheck) {
             AdPages.scanLock(galleryInfo.gid).withLock {
-                AdPages.store.change(galleryInfo.gid, mSpiderDen.downloadDir) { it.copy(checked = emptySet(), manualComplete = false) }
+                AdPages.store.change(galleryInfo.gid, dir) { it.copy(checked = emptySet(), manualComplete = false) }
             }
         }
-        AdCleaner.scan(mSpiderInfo, tailPages = Settings.adTailPages)
+        AdCleaner.scan(mSpiderInfo, dir = dir, tailPages = Settings.adTailPages)
     }
 
     fun forceRequest(index: Int) {

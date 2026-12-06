@@ -26,9 +26,10 @@ class AdCleanupWorker(context: Context, parameters: WorkerParameters) : Coroutin
         if (!bulk && !prefs.getBoolean("ad_auto", false)) return@withContext Result.success()
         val dao = GalleryTagDatabase.get(applicationContext).tags()
         val candidates = dao.matching("other", "extraneous ads").toSet()
+        val recorded = if (bulk) AdPages.store.recordedGids() else emptySet()
         val pending = state.pending
-        val all = EhDB.allDownloadInfo.filter { it.state == DownloadInfo.STATE_FINISH && (bulk && it.gid in candidates || it.gid.toString() in pending) }.sortedBy { it.gid }
-        val rows = all.filter { !bulk || it.gid > state.cursor }
+        val all = EhDB.allDownloadInfo.filter { it.state == DownloadInfo.STATE_FINISH && (bulk && (it.gid in candidates || it.gid in recorded) || it.gid.toString() in pending) }.sortedBy { it.gid }
+        val rows = all.filter { !bulk || it.gid > state.cursor || it.gid.toString() in pending }
         if (!bulk && rows.isEmpty()) return@withContext Result.success()
         var done = if (bulk) prefs.getInt("ad_done", 0) else 0
         var removed = if (bulk) prefs.getInt("ad_removed", 0) else 0
@@ -46,7 +47,12 @@ class AdCleanupWorker(context: Context, parameters: WorkerParameters) : Coroutin
                 // Check identity against metadata: never apply a stale tag snapshot to a different token.
                 val tags = dao.get(row.gid)
                 if (tags?.complete != true) {
-                    if (tags?.status == "unavailable" || tags?.status == "missing") state.forget(row.gid) else waiting++
+                    if (tags?.status == "unavailable" || tags?.status == "missing") {
+                        state.forget(row.gid)
+                    } else {
+                        waiting++
+                        completed = false
+                    }
                     continue
                 }
                 val info = SpiderDen.getGalleryDownloadDir(row.gid)?.findFile(SpiderQueen.SPIDER_INFO_FILENAME)?.let { readFromUniFile(it) }
@@ -55,6 +61,17 @@ class AdCleanupWorker(context: Context, parameters: WorkerParameters) : Coroutin
                     continue
                 }
                 if (row.gid !in candidates) {
+                    if (row.gid in recorded) {
+                        val dir = SpiderDen.getGalleryDownloadDir(row.gid)
+                        if (dir != null) {
+                            val record = AdPages.store.load(info.gid, info.token, info.pages, dir)
+                            for (index in record.ads) {
+                                val deletion = AdCleaner.deleteImages(info.gid, index)
+                                if (deletion.removed) removed++
+                                if (!deletion.complete) incomplete++
+                            }
+                        }
+                    }
                     state.forget(row.gid)
                     continue
                 }

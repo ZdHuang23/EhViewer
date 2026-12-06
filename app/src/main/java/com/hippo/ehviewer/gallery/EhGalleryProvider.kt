@@ -106,6 +106,7 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     }
 
     val adRecord get() = mSpiderQueen.adRecord
+    val canScanAds get() = mSpiderQueen.canScanAds
     fun isAd(index: Int) = mSpiderQueen.isAd(index)
     suspend fun markAd(index: Int) = mSpiderQueen.markAd(index)
     suspend fun markAdComplete() = mSpiderQueen.markAdComplete()
