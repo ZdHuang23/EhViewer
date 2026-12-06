@@ -168,8 +168,14 @@ class DownloadFragment : BasePreferenceFragment() {
             .observe(this) { jobs ->
                 adJobs = jobs
                 refreshAdStatus()
-                if (jobs.none { it.state == androidx.work.WorkInfo.State.RUNNING }) refreshStorage()
             }
+        findPreference<Preference>("download_storage")?.apply {
+            setSummary(R.string.ad_storage_tap_to_scan)
+            setOnPreferenceClickListener {
+                refreshStorage()
+                true
+            }
+        }
     }
 
     private fun refreshAdStatus() {
@@ -197,7 +203,6 @@ class DownloadFragment : BasePreferenceFragment() {
     override fun onResume() {
         super.onResume()
         refreshAdStatus()
-        refreshStorage()
     }
 
     private fun refreshStorage() {
@@ -208,7 +213,7 @@ class DownloadFragment : BasePreferenceFragment() {
         storageJob = lifecycleScope.launch {
             try {
                 val (usage, cacheBytes) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    location?.let { com.hippo.ehviewer.ads.DownloadStorage.measure(it) } to com.hippo.ehviewer.EhApplication.imageCache.size
+                    location?.let { com.hippo.ehviewer.ads.DownloadStorage.measure(it, context) } to com.hippo.ehviewer.EhApplication.imageCache.size
                 }
                 fun format(bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)
                 findPreference<Preference>("download_storage")?.summary = getString(

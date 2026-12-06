@@ -75,14 +75,33 @@ class EhFragment : BasePreferenceFragment() {
         }
         updateListPreference(Settings.listMode)
         findPreference<Preference>("search_tag_blocklist")?.setOnPreferenceClickListener {
-            showSearchTagBlocklistDialog()
+            showRuleSelectorDialog(
+                titleRes = R.string.search_tag_blocklist,
+                hintRes = R.string.search_tag_blocklist_hint,
+                initial = Settings.getSearchBlockRules(),
+                onSave = Settings::putSearchBlockRules,
+            )
+            true
+        }
+        findPreference<Preference>("followed_uploaders")?.setOnPreferenceClickListener {
+            showRuleSelectorDialog(
+                titleRes = R.string.followed_uploaders,
+                hintRes = R.string.followed_uploaders_hint,
+                initial = Settings.getFollowedUploaders(),
+                onSave = Settings::putFollowedUploaders,
+            )
             true
         }
     }
 
-    private fun showSearchTagBlocklistDialog() {
+    private fun showRuleSelectorDialog(
+        @StringRes titleRes: Int,
+        @StringRes hintRes: Int,
+        initial: List<Pair<String, Boolean>>,
+        onSave: (List<Pair<String, Boolean>>) -> Unit,
+    ) {
         val ctx = requireContext()
-        val rules = Settings.getSearchBlockRules().toMutableList()
+        val rules = initial.toMutableList()
         val density = resources.displayMetrics.density
         val pad = (16 * density).toInt()
         val root = android.widget.LinearLayout(ctx).apply {
@@ -94,7 +113,7 @@ class EhFragment : BasePreferenceFragment() {
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
         val input = android.widget.EditText(ctx).apply {
-            hint = getString(R.string.search_tag_blocklist_hint)
+            hint = getString(hintRes)
             layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             isSingleLine = true
         }
@@ -157,14 +176,14 @@ class EhFragment : BasePreferenceFragment() {
         rebuildRows()
 
         androidx.appcompat.app.AlertDialog.Builder(ctx)
-            .setTitle(R.string.search_tag_blocklist)
+            .setTitle(titleRes)
             .setView(root)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val pending = input.text.toString().trim()
                 if (pending.isNotEmpty() && rules.none { it.first.equals(pending, ignoreCase = true) }) {
                     rules.add(0, pending to true)
                 }
-                Settings.putSearchBlockRules(rules)
+                onSave(rules)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

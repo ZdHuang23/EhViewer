@@ -43,6 +43,7 @@ import com.hippo.ehviewer.client.parser.GalleryNotAvailableParser
 import com.hippo.ehviewer.client.parser.GalleryPageApiParser
 import com.hippo.ehviewer.client.parser.GalleryPageParser
 import com.hippo.ehviewer.client.parser.GalleryTokenApiParser
+import kotlinx.coroutines.sync.withPermit
 import com.hippo.ehviewer.client.parser.HomeParser
 import com.hippo.ehviewer.client.parser.ProfileParser
 import com.hippo.ehviewer.client.parser.RateGalleryParser
@@ -240,10 +241,49 @@ object EhEngine {
     }
 
     suspend fun getGalleryList(url: String): GalleryListParser.Result {
+        if (url == com.hippo.ehviewer.client.data.ListUrlBuilder.URL_FOLLOWED_UPLOADERS) {
+            return getFollowedUploadersTimeline()
+        }
         val referer = EhUrl.referer
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(GalleryListParser::parse)
             .apply { fillGalleryList(galleryInfoList, url, true) }
+    }
+
+    private suspend fun getFollowedUploadersTimeline(): GalleryListParser.Result {
+        val uploaders = Settings.enabledFollowedUploaders()
+        val result = GalleryListParser.Result()
+        if (uploaders.isEmpty()) return result
+        val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+        val perUploader = kotlinx.coroutines.coroutineScope {
+            uploaders.map { uploader ->
+                kotlinx.coroutines.async {
+                    semaphore.withPermit {
+                        val u = com.hippo.ehviewer.client.data.ListUrlBuilder(
+                            com.hippo.ehviewer.client.data.ListUrlBuilder.MODE_UPLOADER,
+                            mKeyword = uploader,
+                        ).build()
+                        runCatching {
+                            EhRequestBuilder(u, EhUrl.referer).executeAndParsingWith(GalleryListParser::parse).galleryInfoList
+                        }.getOrDefault(emptyList())
+                    }
+                }
+            }
+        }
+        val seen = HashSet<Long>()
+        val merged = ArrayList<GalleryInfo>()
+        for (deferred in perUploader) {
+            for (gi in deferred.await()) {
+                if (seen.add(gi.gid)) {
+                    merged.add(gi)
+                }
+            }
+        }
+        merged.sortByDescending { it.gid }
+        fillGalleryList(merged, EhUrl.host, true)
+        result.galleryInfoList.addAll(merged)
+        result.pages = if (merged.isEmpty()) 0 else 1
+        return result
     }
 
     suspend fun fillGalleryListByApi(

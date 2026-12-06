@@ -373,6 +373,7 @@ data class ListUrlBuilder(
             }
             sb.toString()
         }
+        MODE_FOLLOWED_UPLOADERS -> URL_FOLLOWED_UPLOADERS
         else -> throw IllegalStateException("Unexpected value: $mode")
     }
 
@@ -384,12 +385,15 @@ data class ListUrlBuilder(
         MODE_IMAGE_SEARCH,
         MODE_SUBSCRIPTION,
         MODE_TOPLIST,
+        MODE_FOLLOWED_UPLOADERS,
     )
     @Retention(AnnotationRetention.SOURCE)
     private annotation class Mode
     companion object {
         const val MODE_NORMAL = 0x0
         const val MODE_UPLOADER = 0x1
+        const val MODE_FOLLOWED_UPLOADERS = 0x7
+        const val URL_FOLLOWED_UPLOADERS = "ehviewer://followed-uploaders"
         const val MODE_TAG = 0x2
         const val MODE_WHATS_HOT = 0x3
         const val MODE_IMAGE_SEARCH = 0x4

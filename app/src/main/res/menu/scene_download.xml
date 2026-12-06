@@ -44,6 +44,11 @@
         android:title="@string/download_starred_only"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_followed_uploaders_only"
+        android:checkable="true"
+        android:title="@string/download_followed_uploaders_only"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_author_sort"
         android:title="@string/author_sort_by"
         app:showAsAction="never" />

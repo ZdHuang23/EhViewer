@@ -733,6 +733,12 @@
     <string name="local_import_failed">导入失败：未找到可读图片或压缩包受加密保护</string>
     <string name="local_edit_tags">编辑本地标签</string>
     <string name="local_edit_tags_hint">输入标签（支持中英文联想，如 artist:xxx）</string>
+    <string name="ad_storage_tap_to_scan">点击计算下载与缓存占用（避免后台自动扫描）</string>
+    <string name="followed_uploaders">关注的上传者清单</string>
+    <string name="followed_uploaders_summary">管理本地保存的关注上传者，用于在线/本地 Timeline</string>
+    <string name="followed_uploaders_hint">输入上传者用户名</string>
+    <string name="followed_uploaders_timeline">关注上传者动态</string>
+    <string name="download_followed_uploaders_only">仅看关注上传者</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>

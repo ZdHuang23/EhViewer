@@ -288,6 +288,7 @@ object Settings {
     private const val KEY_CHARACTER_VIEW_SELECTED_TITLE = "character_view_selected_title"
     private const val KEY_SEARCH_TAG_BLOCKLIST = "search_tag_blocklist"
     private const val DEFAULT_SEARCH_TAG_BLOCKLIST = "0|扶她"
+    private const val KEY_FOLLOWED_UPLOADERS = "followed_uploaders"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -982,5 +983,35 @@ object Settings {
     fun enabledSearchBlockTerms(): List<String> = getSearchBlockRules()
         .filter { it.second }
         .map { it.first.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+
+    private fun parseToggleRules(raw: String): List<Pair<String, Boolean>> = raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .mapNotNull { line ->
+            val idx = line.indexOf('|')
+            if (idx == 1 && (line[0] == '0' || line[0] == '1')) {
+                val term = line.substring(2).trim()
+                if (term.isNotEmpty()) term to (line[0] == '1') else null
+            } else {
+                line to true
+            }
+        }
+        .toList()
+
+    private fun serializeToggleRules(rules: List<Pair<String, Boolean>>): String = rules
+        .filter { it.first.isNotBlank() }
+        .joinToString("\n") { (term, enabled) -> "${if (enabled) "1" else "0"}|${term.trim()}" }
+
+    fun getFollowedUploaders(): List<Pair<String, Boolean>> =
+        parseToggleRules(getString(KEY_FOLLOWED_UPLOADERS, "") ?: "")
+
+    fun putFollowedUploaders(rules: List<Pair<String, Boolean>>) {
+        putString(KEY_FOLLOWED_UPLOADERS, serializeToggleRules(rules))
+    }
+
+    fun enabledFollowedUploaders(): List<String> = getFollowedUploaders()
+        .filter { it.second }
+        .map { it.first.trim() }
         .filter { it.isNotEmpty() }
 }

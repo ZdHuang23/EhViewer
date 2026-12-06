@@ -803,6 +803,12 @@
     <string name="local_import_failed">Import failed: no readable images found</string>
     <string name="local_edit_tags">Edit local tags</string>
     <string name="local_edit_tags_hint">Enter tag (e.g. artist:name or Chinese)</string>
+    <string name="ad_storage_tap_to_scan">Tap to calculate storage usage</string>
+    <string name="followed_uploaders">Followed uploaders</string>
+    <string name="followed_uploaders_summary">Manage followed uploaders for Timeline</string>
+    <string name="followed_uploaders_hint">Enter uploader username</string>
+    <string name="followed_uploaders_timeline">Followed uploaders</string>
+    <string name="download_followed_uploaders_only">Followed uploaders only</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>

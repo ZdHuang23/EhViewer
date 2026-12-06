@@ -115,6 +115,7 @@ class DownloadsScene :
     private var authorSort = Settings.authorViewSort
     private var gridMode = Settings.downloadGridMode
     private var starredOnly = false
+    private var followedUploadersOnly = false
     private var mListDecoration: MarginItemDecoration? = null
     private var mGridDecoration: MarginItemDecoration? = null
     private var tagMatches: Set<Long>? = null
@@ -260,6 +261,10 @@ class DownloadsScene :
         }
         if (starredOnly) {
             mList = mList!!.filter { com.hippo.ehviewer.tags.AuthorIndex.isStarred(it.gid) }.toMutableList()
+        }
+        if (followedUploadersOnly) {
+            val followed = Settings.enabledFollowedUploaders().map { it.lowercase() }.toSet()
+            mList = mList!!.filter { it.uploader?.trim()?.lowercase() in followed }.toMutableList()
         }
         if (mSort == 10) {
             mList = ArrayList(mList!!.shuffled())
@@ -467,6 +472,7 @@ class DownloadsScene :
         setMenuItemChecked(R.id.action_character_view, characterViewMode)
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
         setMenuItemChecked(R.id.action_starred_only, starredOnly)
+        setMenuItemChecked(R.id.action_followed_uploaders_only, followedUploadersOnly)
         setMenuItemVisible(R.id.action_author_sort, isFolderLevel())
     }
 
@@ -619,6 +625,13 @@ class DownloadsScene :
             R.id.action_starred_only -> {
                 starredOnly = !starredOnly
                 item.isChecked = starredOnly
+                updateForLabel()
+                updateView()
+                return true
+            }
+            R.id.action_followed_uploaders_only -> {
+                followedUploadersOnly = !followedUploadersOnly
+                item.isChecked = followedUploadersOnly
                 updateForLabel()
                 updateView()
                 return true
