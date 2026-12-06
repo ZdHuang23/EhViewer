@@ -457,7 +457,7 @@ class DownloadFragment : BasePreferenceFragment() {
             .split('\n', ',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .map { com.hippo.ehviewer.download.ExternalLibraryImporter.normalizeTag(it) }
+            .map { com.hippo.ehviewer.download.ExternalLibraryImporter.normalizeTagWithAppDb(it) }
             .distinct()
 
         val isLast = index == selected.lastIndex

@@ -60,6 +60,10 @@ object ExternalLibraryImporter {
     private val META_JSON_NAMES = setOf("info.json", "metadata.json", "album.json", "comic.json", "gallery.json", ".info.json")
     private val TAG_SEARCH_PREFIXES = listOf("f", "m", "x", "o", "p", "c", "g", "a", "l", "cos", "loc", "r")
 
+    private val tagDbLookup: (String, String) -> String? = { prefix, name ->
+        if (EhTagDatabase.isInitialized()) EhTagDatabase.findCanonicalTag(prefix, name) else null
+    }
+
     suspend fun scanDirectory(context: Context, treeUri: Uri): List<ExternalGalleryCandidate> = withContext(Dispatchers.IO) {
         val root = UniFile.fromTreeUri(context, treeUri) ?: return@withContext emptyList()
         val dbIndex = loadDatabaseIndex(context, root)
@@ -205,30 +209,38 @@ object ExternalLibraryImporter {
         val text = runCatching {
             jsonFile.openInputStream().use { it.readBytes().toString(Charsets.UTF_8) }
         }.getOrNull() ?: return null
-        return parseMetadataJson(text)
+        return parseMetadataJson(text, tagDbLookup)
     }
 
-    internal fun parseMetadataJson(rawJson: String): ExternalMetadata? {
+    internal fun parseMetadataJson(
+        rawJson: String,
+        lookup: ((String, String) -> String?)? = null,
+    ): ExternalMetadata? {
         val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
         val title = listOf("title", "name", "title_en", "title_jp")
             .firstNotNullOfOrNull { key -> obj.optString(key).trim().takeIf { it.isNotEmpty() && it != "null" } }
         val tags = ArrayList<Pair<String, String>>()
-        addRawTags(obj.opt("author"), "artist", tags)
-        addRawTags(obj.opt("authors"), "artist", tags)
-        addRawTags(obj.opt("group"), "group", tags)
-        addRawTags(obj.opt("groups"), "group", tags)
-        addRawTags(obj.opt("parody"), "parody", tags)
-        addRawTags(obj.opt("parodies"), "parody", tags)
-        addRawTags(obj.opt("character"), "character", tags)
-        addRawTags(obj.opt("characters"), "character", tags)
-        addRawTags(obj.opt("tags"), null, tags)
+        addRawTags(obj.opt("author"), "artist", tags, lookup)
+        addRawTags(obj.opt("authors"), "artist", tags, lookup)
+        addRawTags(obj.opt("group"), "group", tags, lookup)
+        addRawTags(obj.opt("groups"), "group", tags, lookup)
+        addRawTags(obj.opt("parody"), "parody", tags, lookup)
+        addRawTags(obj.opt("parodies"), "parody", tags, lookup)
+        addRawTags(obj.opt("character"), "character", tags, lookup)
+        addRawTags(obj.opt("characters"), "character", tags, lookup)
+        addRawTags(obj.opt("tags"), null, tags, lookup)
         val hasChapters = obj.has("chapters") || obj.has("series") || obj.has("author") || obj.has("authors")
         val source = if (hasChapters) ExternalSource.JASMINE else ExternalSource.GENERIC
         val id = obj.optString("id").trim().takeIf { it.isNotEmpty() && it != "null" }
         return ExternalMetadata(id = id, title = title, tags = tags.distinct(), source = source)
     }
 
-    private fun addRawTags(raw: Any?, defaultNs: String?, out: MutableList<Pair<String, String>>) {
+    private fun addRawTags(
+        raw: Any?,
+        defaultNs: String?,
+        out: MutableList<Pair<String, String>>,
+        lookup: ((String, String) -> String?)? = null,
+    ) {
         when (raw) {
             is JSONArray -> {
                 for (i in 0 until raw.length()) {
@@ -236,11 +248,11 @@ object ExternalLibraryImporter {
                         is JSONObject -> {
                             val name = item.optString("name").trim()
                             val ns = item.optString("type").ifBlank { item.optString("namespace") }.trim().ifBlank { defaultNs }
-                            if (name.isNotEmpty()) out.add(normalizeTag(name, ns))
+                            if (name.isNotEmpty()) out.add(normalizeTag(name, ns, lookup))
                         }
                         is String -> {
                             val t = item.trim()
-                            if (t.isNotEmpty()) out.add(normalizeTag(t, defaultNs))
+                            if (t.isNotEmpty()) out.add(normalizeTag(t, defaultNs, lookup))
                         }
                     }
                 }
@@ -249,13 +261,17 @@ object ExternalLibraryImporter {
                 if (raw.isBlank() || raw == "null") return
                 raw.split(',', ';', '\n').forEach { part ->
                     val t = part.trim()
-                    if (t.isNotEmpty()) out.add(normalizeTag(t, defaultNs))
+                    if (t.isNotEmpty()) out.add(normalizeTag(t, defaultNs, lookup))
                 }
             }
         }
     }
 
-    internal fun normalizeTag(rawTag: String, preferredNamespace: String? = null): Pair<String, String> {
+    internal fun normalizeTag(
+        rawTag: String,
+        preferredNamespace: String? = null,
+        lookup: ((String, String) -> String?)? = null,
+    ): Pair<String, String> {
         val cleaned = rawTag.trim().replace('"', ' ').trim()
         val colon = cleaned.indexOf(':')
         if (colon > 0) {
@@ -268,9 +284,9 @@ object ExternalLibraryImporter {
             val ns = TagQuery.canonicalNamespace(preferredNamespace)
             if (ns != "tag") return ns to lower
         }
-        if (EhTagDatabase.isInitialized()) {
+        if (lookup != null) {
             for (prefix in TAG_SEARCH_PREFIXES) {
-                val canonical = EhTagDatabase.findCanonicalTag(prefix, cleaned)
+                val canonical = lookup(prefix, cleaned)
                 if (canonical != null) {
                     return TagQuery.canonicalNamespace(prefix) to canonical
                 }
@@ -278,6 +294,8 @@ object ExternalLibraryImporter {
         }
         return "misc" to lower
     }
+
+    internal fun normalizeTagWithAppDb(rawTag: String): Pair<String, String> = normalizeTag(rawTag, null, tagDbLookup)
 
     private fun loadDatabaseIndex(context: Context, root: UniFile): Map<String, ExternalMetadata> {
         val dbFiles = ArrayList<UniFile>()
@@ -302,7 +320,7 @@ object ExternalLibraryImporter {
                 if (!copied || tmp.length() < 16L) return@forEach
                 runCatching {
                     SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY).use { sqlDb ->
-                        parseDatabase(sqlDb, result)
+                        parseDatabase(sqlDb, result, tagDbLookup)
                     }
                 }
             } finally {
@@ -312,7 +330,11 @@ object ExternalLibraryImporter {
         return result
     }
 
-    internal fun parseDatabase(sqlDb: SQLiteDatabase, out: MutableMap<String, ExternalMetadata>) {
+    internal fun parseDatabase(
+        sqlDb: SQLiteDatabase,
+        out: MutableMap<String, ExternalMetadata>,
+        lookup: ((String, String) -> String?)? = null,
+    ) {
         val tables = HashMap<String, String>()
         sqlDb.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
             while (c.moveToNext()) {
@@ -322,11 +344,11 @@ object ExternalLibraryImporter {
         }
         val galleryTable = tables["gallery"] ?: tables["galleries"]
         if (galleryTable != null) {
-            parseNClientDatabase(sqlDb, galleryTable, tables, out)
+            parseNClientDatabase(sqlDb, galleryTable, tables, out, lookup)
         }
         val albumTable = tables["download_album"] ?: tables["album"] ?: tables["comic"] ?: tables["comics"]
         if (albumTable != null) {
-            parseJasmineDatabase(sqlDb, albumTable, out)
+            parseJasmineDatabase(sqlDb, albumTable, out, lookup)
         }
     }
 
@@ -346,6 +368,7 @@ object ExternalLibraryImporter {
         galleryTable: String,
         tables: Map<String, String>,
         out: MutableMap<String, ExternalMetadata>,
+        lookup: ((String, String) -> String?)?,
     ) {
         val gCols = tableColumns(sqlDb, galleryTable)
         val idCol = listOf("id", "gid", "_id").firstOrNull { it in gCols } ?: return
@@ -370,7 +393,7 @@ object ExternalLibraryImporter {
                             val gid = c.getString(0) ?: continue
                             val name = c.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
                             val type = c.getString(2)?.trim()
-                            tagsByGalleryId.getOrPut(gid) { ArrayList() }.add(normalizeTag(name, type))
+                            tagsByGalleryId.getOrPut(gid) { ArrayList() }.add(normalizeTag(name, type, lookup))
                         }
                     }
                 }
@@ -395,6 +418,7 @@ object ExternalLibraryImporter {
         sqlDb: SQLiteDatabase,
         albumTable: String,
         out: MutableMap<String, ExternalMetadata>,
+        lookup: ((String, String) -> String?)?,
     ) {
         val cols = tableColumns(sqlDb, albumTable)
         val idCol = listOf("id", "album_id", "_id").firstOrNull { it in cols } ?: return
@@ -409,7 +433,7 @@ object ExternalLibraryImporter {
                 val tags = ArrayList<Pair<String, String>>()
                 if (authorCol != null) {
                     val idx = c.getColumnIndex(authorCol)
-                    if (idx >= 0) addRawTags(c.getString(idx), "artist", tags)
+                    if (idx >= 0) addRawTags(c.getString(idx), "artist", tags, lookup)
                 }
                 if (tagsCol != null) {
                     val idx = c.getColumnIndex(tagsCol)
@@ -417,9 +441,9 @@ object ExternalLibraryImporter {
                         val raw = c.getString(idx)?.trim()
                         if (!raw.isNullOrEmpty()) {
                             if (raw.startsWith("[")) {
-                                runCatching { addRawTags(JSONArray(raw), null, tags) }
+                                runCatching { addRawTags(JSONArray(raw), null, tags, lookup) }
                             } else {
-                                addRawTags(raw, null, tags)
+                                addRawTags(raw, null, tags, lookup)
                             }
                         }
                     }
