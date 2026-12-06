@@ -289,6 +289,9 @@ object Settings {
     private const val KEY_SEARCH_TAG_BLOCKLIST = "search_tag_blocklist"
     private const val DEFAULT_SEARCH_TAG_BLOCKLIST = "0|扶她"
     private const val KEY_FOLLOWED_UPLOADERS = "followed_uploaders"
+    private const val KEY_UPLOADER_VIEW_MODE = "uploader_view_mode"
+    private const val KEY_UPLOADER_VIEW_SELECTED = "uploader_view_selected"
+    private const val KEY_UPLOADER_VIEW_SELECTED_TITLE = "uploader_view_selected_title"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -1013,4 +1016,16 @@ object Settings {
         .filter { it.second }
         .map { it.first.trim() }
         .filter { it.isNotEmpty() }
+
+    var uploaderViewMode: Boolean
+        get() = getBoolean(KEY_UPLOADER_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_UPLOADER_VIEW_MODE, value)
+
+    var uploaderViewSelected: String?
+        get() = getString(KEY_UPLOADER_VIEW_SELECTED, null)
+        set(value) = putString(KEY_UPLOADER_VIEW_SELECTED, value)
+
+    var uploaderViewSelectedTitle: String?
+        get() = getString(KEY_UPLOADER_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_UPLOADER_VIEW_SELECTED_TITLE, value)
 }

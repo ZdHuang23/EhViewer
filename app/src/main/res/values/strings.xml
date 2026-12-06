@@ -817,6 +817,8 @@
     <string name="tag_export_failed">Failed to export extension DB</string>
     <string name="tag_import_success">Extension DB imported</string>
     <string name="tag_import_failed">Failed to import extension DB</string>
+    <string name="download_uploader_view">Uploader view</string>
+    <string name="download_uploader_unknown">Unknown uploader</string>
     <string name="author_sort_open_freq_desc">Open frequency</string>
     <string name="author_sort_count_desc">Gallery count</string>
     <string name="author_sort_weighted_desc">Weighted score</string>

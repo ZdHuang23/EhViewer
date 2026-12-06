@@ -130,6 +130,9 @@ class DownloadsScene :
     private var selectedParodyTitle: String? = Settings.parodyViewSelectedTitle
     private var selectedCharacter: String? = Settings.characterViewSelected
     private var selectedCharacterTitle: String? = Settings.characterViewSelectedTitle
+    private var uploaderViewMode = Settings.uploaderViewMode
+    private var selectedUploader: String? = Settings.uploaderViewSelected
+    private var selectedUploaderTitle: String? = Settings.uploaderViewSelectedTitle
     private var savedAuthorScrollState: Parcelable? = null
     private var savedSubScrollState: Parcelable? = null
     private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
@@ -259,6 +262,10 @@ class DownloadsScene :
             val sel = selectedCharacter!!
             mList = mList!!.filter { matchesTagKey(com.hippo.ehviewer.tags.AuthorIndex.characterKeys(it.gid), sel) }.toMutableList()
         }
+        if (uploaderViewMode && selectedUploader != null) {
+            val sel = selectedUploader!!
+            mList = mList!!.filter { (it.uploader?.trim()?.lowercase().orEmpty()) == sel }.toMutableList()
+        }
         if (starredOnly) {
             mList = mList!!.filter { com.hippo.ehviewer.tags.AuthorIndex.isStarred(it.gid) }.toMutableList()
         }
@@ -312,6 +319,11 @@ class DownloadsScene :
                 unknownLabel = getString(R.string.download_character_unknown),
                 sortMode = authorSort,
             )
+            uploaderViewMode && selectedUploader == null -> com.hippo.ehviewer.tags.AuthorIndex.groupUploaderFolders(
+                mList!!,
+                unknownLabel = getString(R.string.download_uploader_unknown),
+                sortMode = authorSort,
+            )
             else -> emptyList()
         }
 
@@ -328,12 +340,16 @@ class DownloadsScene :
         Settings.parodyViewSelectedTitle = selectedParodyTitle
         Settings.characterViewSelected = selectedCharacter
         Settings.characterViewSelectedTitle = selectedCharacterTitle
+        Settings.uploaderViewMode = uploaderViewMode
+        Settings.uploaderViewSelected = selectedUploader
+        Settings.uploaderViewSelectedTitle = selectedUploaderTitle
     }
 
     private fun isFolderLevel(): Boolean = when {
         authorViewMode && selectedAuthor == null -> true
         parodyViewMode && selectedParody == null -> true
         characterViewMode && selectedCharacter == null -> true
+        uploaderViewMode && selectedUploader == null -> true
         else -> false
     }
 
@@ -360,6 +376,11 @@ class DownloadsScene :
                 selectedCharacter = folder.authorKey
                 selectedCharacterTitle = folder.displayName
             }
+            uploaderViewMode && selectedUploader == null -> {
+                savedAuthorScrollState = mLayoutManager?.onSaveInstanceState()
+                selectedUploader = folder.authorKey
+                selectedUploaderTitle = folder.displayName
+            }
         }
         updateForLabel()
         updateView()
@@ -380,6 +401,9 @@ class DownloadsScene :
                 characterViewMode && selectedCharacter != null ->
                     "${selectedCharacterTitle ?: getString(R.string.download_character_unknown)} ($labelTitle)"
                 characterViewMode -> "${getString(R.string.download_character_view)} ($labelTitle)"
+                uploaderViewMode && selectedUploader != null ->
+                    "${selectedUploaderTitle ?: getString(R.string.download_uploader_unknown)} ($labelTitle)"
+                uploaderViewMode -> "${getString(R.string.download_uploader_view)} ($labelTitle)"
                 else -> getString(R.string.scene_download_title, labelTitle)
             },
         )
@@ -470,6 +494,7 @@ class DownloadsScene :
         setMenuItemChecked(R.id.action_author_view, authorViewMode)
         setMenuItemChecked(R.id.action_parody_view, parodyViewMode)
         setMenuItemChecked(R.id.action_character_view, characterViewMode)
+        setMenuItemChecked(R.id.action_uploader_view, uploaderViewMode)
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
         setMenuItemChecked(R.id.action_starred_only, starredOnly)
         setMenuItemChecked(R.id.action_followed_uploaders_only, followedUploadersOnly)
@@ -563,12 +588,16 @@ class DownloadsScene :
                 if (authorViewMode) {
                     parodyViewMode = false
                     characterViewMode = false
+                    uploaderViewMode = false
                     selectedParody = null
                     selectedParodyTitle = null
                     selectedCharacter = null
                     selectedCharacterTitle = null
+                    selectedUploader = null
+                    selectedUploaderTitle = null
                     setMenuItemChecked(R.id.action_parody_view, false)
                     setMenuItemChecked(R.id.action_character_view, false)
+                    setMenuItemChecked(R.id.action_uploader_view, false)
                 }
                 selectedAuthor = null
                 selectedAuthorTitle = null
@@ -583,9 +612,13 @@ class DownloadsScene :
                 parodyViewMode = !parodyViewMode
                 if (parodyViewMode) {
                     authorViewMode = false
+                    uploaderViewMode = false
                     selectedAuthor = null
                     selectedAuthorTitle = null
+                    selectedUploader = null
+                    selectedUploaderTitle = null
                     setMenuItemChecked(R.id.action_author_view, false)
+                    setMenuItemChecked(R.id.action_uploader_view, false)
                 }
                 selectedParody = null
                 selectedParodyTitle = null
@@ -602,14 +635,43 @@ class DownloadsScene :
                 characterViewMode = !characterViewMode
                 if (characterViewMode) {
                     authorViewMode = false
+                    uploaderViewMode = false
                     selectedAuthor = null
                     selectedAuthorTitle = null
+                    selectedUploader = null
+                    selectedUploaderTitle = null
                     setMenuItemChecked(R.id.action_author_view, false)
+                    setMenuItemChecked(R.id.action_uploader_view, false)
                 }
                 selectedCharacter = null
                 selectedCharacterTitle = null
                 savedSubScrollState = null
                 item.isChecked = characterViewMode
+                updateForLabel()
+                updateView()
+                return true
+            }
+            R.id.action_uploader_view -> {
+                uploaderViewMode = !uploaderViewMode
+                if (uploaderViewMode) {
+                    authorViewMode = false
+                    parodyViewMode = false
+                    characterViewMode = false
+                    selectedAuthor = null
+                    selectedAuthorTitle = null
+                    selectedParody = null
+                    selectedParodyTitle = null
+                    selectedCharacter = null
+                    selectedCharacterTitle = null
+                    setMenuItemChecked(R.id.action_author_view, false)
+                    setMenuItemChecked(R.id.action_parody_view, false)
+                    setMenuItemChecked(R.id.action_character_view, false)
+                }
+                selectedUploader = null
+                selectedUploaderTitle = null
+                savedAuthorScrollState = null
+                savedSubScrollState = null
+                item.isChecked = uploaderViewMode
                 updateForLabel()
                 updateView()
                 return true
@@ -925,6 +987,13 @@ class DownloadsScene :
         } else if (authorViewMode && selectedAuthor != null) {
             selectedAuthor = null
             selectedAuthorTitle = null
+            updateForLabel()
+            updateView()
+            savedAuthorScrollState?.let { mLayoutManager?.onRestoreInstanceState(it) }
+            savedAuthorScrollState = null
+        } else if (uploaderViewMode && selectedUploader != null) {
+            selectedUploader = null
+            selectedUploaderTitle = null
             updateForLabel()
             updateView()
             savedAuthorScrollState?.let { mLayoutManager?.onRestoreInstanceState(it) }

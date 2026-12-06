@@ -30,6 +30,7 @@ object AuthorIndex {
     private val authors = ConcurrentHashMap<Long, GalleryAuthor>()
     private val openCounts = ConcurrentHashMap<Long, Int>()
     private val starredGids = ConcurrentHashMap<Long, Boolean>()
+    private val adTagGids = ConcurrentHashMap<Long, Boolean>()
     private val parodies = ConcurrentHashMap<Long, List<String>>()
     private val characters = ConcurrentHashMap<Long, List<String>>()
     private val lookup = AuthorResolver.TagLookup { prefix, candidate -> EhTagDatabase.findCanonicalTag(prefix, candidate) }
@@ -63,6 +64,8 @@ object AuthorIndex {
 
     fun isStarred(gid: Long): Boolean = starredGids[gid] == true
 
+    fun hasAdTag(gid: Long): Boolean = adTagGids[gid] == true
+
     suspend fun toggleStar(context: Context, gid: Long): Boolean {
         val next = !isStarred(gid)
         starredGids[gid] = next
@@ -86,6 +89,7 @@ object AuthorIndex {
         authors[gid] = row
         parodies[gid] = tags.filter { it.namespace == "parody" }.map { it.name }.distinct()
         characters[gid] = tags.filter { it.namespace == "character" }.map { it.name }.distinct()
+        adTagGids[gid] = tags.any { it.namespace == "other" && it.name == "extraneous ads" }
     }
 
     suspend fun sync(context: Context, downloads: List<DownloadInfo>, forceRebuild: Boolean = false) {
@@ -101,6 +105,10 @@ object AuthorIndex {
         }
         db.tags().allCharacterTags().groupBy { it.gid }.forEach { (gid, list) ->
             characters[gid] = list.map { it.name }.distinct()
+        }
+        adTagGids.clear()
+        db.tags().matching("other", "extraneous ads").forEach { gid ->
+            adTagGids[gid] = true
         }
         val tagsByGid = db.tags().allAuthorTags().groupBy { it.gid }
         val now = System.currentTimeMillis()
@@ -145,6 +153,43 @@ object AuthorIndex {
             avgRating * 6.0 +
             ln(1.0 + totalOpens) * 4.0 +
             ln(1.0 + galleries.size.coerceAtMost(20)) * 3.0
+    }
+
+    fun uploaderWeightedScore(
+        galleries: List<DownloadInfo>,
+        hasAd: (Long) -> Boolean = ::hasAdTag,
+    ): Double {
+        val starCount = galleries.count { isStarred(it.gid) }
+        val rated = galleries.filter { it.rating >= 0f }
+        val avgRating = if (rated.isNotEmpty()) rated.sumOf { it.rating.toDouble() } / rated.size else 0.0
+        val totalOpens = galleries.sumOf { openCount(it.gid) }
+        val adCount = galleries.count { hasAd(it.gid) }
+        return starCount * 50.0 +
+            avgRating * 5.0 +
+            ln(1.0 + totalOpens) * 4.0 +
+            ln(1.0 + galleries.size) * 10.0 -
+            adCount * 40.0
+    }
+
+    fun groupUploaderFolders(
+        galleries: List<DownloadInfo>,
+        unknownLabel: String,
+        sortMode: Int = SORT_AUTHOR_ASC,
+    ): List<AuthorFolder> {
+        val grouped = galleries.groupBy { it.uploader?.trim()?.lowercase().orEmpty() }
+        val folders = grouped.map { (key, list) ->
+            val label = if (key.isEmpty()) {
+                unknownLabel
+            } else {
+                list.firstNotNullOfOrNull { it.uploader?.trim()?.takeIf { u -> u.isNotEmpty() } } ?: key
+            }
+            val cover = selectCover(list)
+            val totalOpens = list.sumOf { openCount(it.gid) }
+            val score = uploaderWeightedScore(list)
+            val latest = list.maxOfOrNull { it.time } ?: 0L
+            AuthorFolder(key, label, list, cover, totalOpens, score, latest)
+        }
+        return sortFolders(folders, sortMode)
     }
 
     fun normalizeSeriesKey(title: String): String {

@@ -187,6 +187,7 @@ object EhEngine {
         var hasTags = false
         var hasPages = false
         var hasRated = false
+        var missingUploader = false
         for (gi in list) {
             if (gi.simpleTags != null) {
                 hasTags = true
@@ -197,9 +198,14 @@ object EhEngine {
             if (gi.rated) {
                 hasRated = true
             }
+            if (gi.uploader.isNullOrBlank() && !gi.disowned) {
+                missingUploader = true
+            }
         }
         val blockTerms = if (filter) Settings.enabledSearchBlockTerms() else emptyList()
-        val needApi = filter && (sEhFilter.needTags() || blockTerms.isNotEmpty()) && !hasTags || Settings.showGalleryPages && !hasPages || hasRated
+        val needApi = (Settings.listMode == com.hippo.ehviewer.ui.scene.GalleryAdapter.TYPE_LIST && missingUploader) ||
+            filter && (sEhFilter.needTags() || blockTerms.isNotEmpty()) && !hasTags ||
+            Settings.showGalleryPages && !hasPages || hasRated
         if (needApi) {
             fillGalleryListByApi(list, url)
         }

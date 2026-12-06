@@ -176,4 +176,22 @@ class AuthorResolverTest {
             AuthorIndex.weightedScore(highQualityFew) > AuthorIndex.weightedScore(lowQualityMany),
         )
     }
+
+    @Test fun uploaderWeightedScorePenalizesAdsAndRewardsVolume() {
+        val cleanActive = (1..20).map {
+            DownloadInfo().apply {
+                gid = it.toLong()
+                rating = 4.0f
+            }
+        }
+        val adHeavy = (101..120).map {
+            DownloadInfo().apply {
+                gid = it.toLong()
+                rating = 4.5f
+            }
+        }
+        val cleanScore = AuthorIndex.uploaderWeightedScore(cleanActive) { false }
+        val adScore = AuthorIndex.uploaderWeightedScore(adHeavy) { gid -> gid in 101L..103L }
+        assertEquals(true, cleanScore > adScore + 100.0)
+    }
 }

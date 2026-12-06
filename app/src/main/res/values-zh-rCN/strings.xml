@@ -747,6 +747,8 @@
     <string name="tag_export_failed">扩展数据库导出失败</string>
     <string name="tag_import_success">扩展数据库导入成功</string>
     <string name="tag_import_failed">扩展数据库导入失败</string>
+    <string name="download_uploader_view">上传者视图</string>
+    <string name="download_uploader_unknown">未知上传者</string>
     <string name="author_sort_open_freq_desc">按打开频率</string>
     <string name="author_sort_count_desc">按作品数量</string>
     <string name="author_sort_weighted_desc">按加权综合分数</string>
