@@ -281,23 +281,28 @@ data class ListUrlBuilder(
                 ub.addQuery("next", it)
             }
             // Advance search
-            if (advanceSearch != -1) {
+            val useGlobalAdvance = advanceSearch == -1 && com.hippo.ehviewer.Settings.searchEnableAdvance
+            val effectiveAdvanceSearch = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchAdvanceFlags else advanceSearch
+            val effectiveMinRating = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchMinRating else minRating
+            val effectivePageFrom = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchPageFrom else pageFrom
+            val effectivePageTo = if (useGlobalAdvance) com.hippo.ehviewer.Settings.searchPageTo else pageTo
+            if (effectiveAdvanceSearch != -1 && (!useGlobalAdvance || effectiveAdvanceSearch != 0 || effectiveMinRating != -1 || effectivePageFrom != -1 || effectivePageTo != -1)) {
                 ub.addQuery("advsearch", "1")
-                if (advanceSearch and AdvanceSearchTable.SH != 0) ub.addQuery("f_sh", "on")
-                if (advanceSearch and AdvanceSearchTable.STO != 0) ub.addQuery("f_sto", "on")
-                if (advanceSearch and AdvanceSearchTable.SFL != 0) ub.addQuery("f_sfl", "on")
-                if (advanceSearch and AdvanceSearchTable.SFU != 0) ub.addQuery("f_sfu", "on")
-                if (advanceSearch and AdvanceSearchTable.SFT != 0) ub.addQuery("f_sft", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SH != 0) ub.addQuery("f_sh", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.STO != 0) ub.addQuery("f_sto", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFL != 0) ub.addQuery("f_sfl", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFU != 0) ub.addQuery("f_sfu", "on")
+                if (effectiveAdvanceSearch and AdvanceSearchTable.SFT != 0) ub.addQuery("f_sft", "on")
                 // Set min star
-                if (minRating != -1) {
+                if (effectiveMinRating != -1) {
                     ub.addQuery("f_sr", "on")
-                    ub.addQuery("f_srdd", minRating)
+                    ub.addQuery("f_srdd", effectiveMinRating)
                 }
                 // Pages
-                if (pageFrom != -1 || pageTo != -1) {
+                if (effectivePageFrom != -1 || effectivePageTo != -1) {
                     ub.addQuery("f_sp", "on")
-                    ub.addQuery("f_spf", if (pageFrom != -1) pageFrom.toString() else "")
-                    ub.addQuery("f_spt", if (pageTo != -1) pageTo.toString() else "")
+                    ub.addQuery("f_spf", if (effectivePageFrom != -1) effectivePageFrom.toString() else "")
+                    ub.addQuery("f_spt", if (effectivePageTo != -1) effectivePageTo.toString() else "")
                 }
             }
             ub.build()

@@ -306,6 +306,22 @@
         <item>2</item>
     </string-array>
 
+    <string-array name="author_badge_entries">
+        <item>@string/author_badge_count</item>
+        <item>@string/author_badge_opens</item>
+        <item>@string/author_badge_rating</item>
+        <item>@string/author_badge_category</item>
+        <item>@string/author_badge_hide</item>
+    </string-array>
+
+    <string-array name="author_badge_entry_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </string-array>
+
     <string-array name="read_theme_entries">
         <item>@string/settings_read_theme_follow_app</item>
         <item>@string/settings_read_theme_dark</item>

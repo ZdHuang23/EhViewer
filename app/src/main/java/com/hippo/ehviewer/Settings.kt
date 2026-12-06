@@ -279,6 +279,13 @@ object Settings {
     private const val KEY_SEARCH_PAGE_FROM = "search_page_from"
     private const val KEY_SEARCH_PAGE_TO = "search_page_to"
     const val KEY_SEARCH_LANGUAGE_FILTER = "search_language_filter"
+    const val KEY_AUTHOR_BADGE_MODE = "author_badge_mode"
+    private const val KEY_PARODY_VIEW_MODE = "parody_view_mode"
+    private const val KEY_CHARACTER_VIEW_MODE = "character_view_mode"
+    private const val KEY_PARODY_VIEW_SELECTED = "parody_view_selected"
+    private const val KEY_PARODY_VIEW_SELECTED_TITLE = "parody_view_selected_title"
+    private const val KEY_CHARACTER_VIEW_SELECTED = "character_view_selected"
+    private const val KEY_CHARACTER_VIEW_SELECTED_TITLE = "character_view_selected_title"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -918,4 +925,31 @@ object Settings {
 
     val searchLanguageFilter: Int
         get() = getString(KEY_SEARCH_LANGUAGE_FILTER, "0")?.toIntOrNull() ?: 0
+
+    val authorBadgeMode: Int
+        get() = getString(KEY_AUTHOR_BADGE_MODE, "0")?.toIntOrNull() ?: 0
+
+    var parodyViewMode: Boolean
+        get() = getBoolean(KEY_PARODY_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_PARODY_VIEW_MODE, value)
+
+    var characterViewMode: Boolean
+        get() = getBoolean(KEY_CHARACTER_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_CHARACTER_VIEW_MODE, value)
+
+    var parodyViewSelected: String?
+        get() = getString(KEY_PARODY_VIEW_SELECTED, null)
+        set(value) = putString(KEY_PARODY_VIEW_SELECTED, value)
+
+    var parodyViewSelectedTitle: String?
+        get() = getString(KEY_PARODY_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_PARODY_VIEW_SELECTED_TITLE, value)
+
+    var characterViewSelected: String?
+        get() = getString(KEY_CHARACTER_VIEW_SELECTED, null)
+        set(value) = putString(KEY_CHARACTER_VIEW_SELECTED, value)
+
+    var characterViewSelectedTitle: String?
+        get() = getString(KEY_CHARACTER_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_CHARACTER_VIEW_SELECTED_TITLE, value)
 }

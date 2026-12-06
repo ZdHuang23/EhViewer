@@ -29,7 +29,13 @@ object AuthorIndex {
 
     private val authors = ConcurrentHashMap<Long, GalleryAuthor>()
     private val openCounts = ConcurrentHashMap<Long, Int>()
+    private val parodies = ConcurrentHashMap<Long, List<String>>()
+    private val characters = ConcurrentHashMap<Long, List<String>>()
     private val lookup = AuthorResolver.TagLookup { prefix, candidate -> EhTagDatabase.findCanonicalTag(prefix, candidate) }
+
+    fun parodyKeys(gid: Long): List<String> = parodies[gid].orEmpty()
+
+    fun characterKeys(gid: Long): List<String> = characters[gid].orEmpty()
 
     fun authorKey(info: GalleryInfo): String {
         authors[info.gid]?.let { return it.authorKey }
@@ -68,6 +74,8 @@ object AuthorIndex {
         val row = GalleryAuthor(gid, resolved.authorKey, resolved.artist, resolved.groupName, resolved.source, System.currentTimeMillis())
         GalleryTagDatabase.get(context).authors().upsert(row)
         authors[gid] = row
+        parodies[gid] = tags.filter { it.namespace == "parody" }.map { it.name }.distinct()
+        characters[gid] = tags.filter { it.namespace == "character" }.map { it.name }.distinct()
     }
 
     suspend fun sync(context: Context, downloads: List<DownloadInfo>, forceRebuild: Boolean = false) {
@@ -77,6 +85,12 @@ object AuthorIndex {
         }
         val existing = if (forceRebuild) emptyMap() else db.authors().all().associateBy { it.gid }
         authors.putAll(existing)
+        db.tags().allParodyTags().groupBy { it.gid }.forEach { (gid, list) ->
+            parodies[gid] = list.map { it.name }.distinct()
+        }
+        db.tags().allCharacterTags().groupBy { it.gid }.forEach { (gid, list) ->
+            characters[gid] = list.map { it.name }.distinct()
+        }
         val tagsByGid = db.tags().allAuthorTags().groupBy { it.gid }
         val now = System.currentTimeMillis()
         val toSave = ArrayList<GalleryAuthor>()
@@ -125,23 +139,60 @@ object AuthorIndex {
     ): List<AuthorFolder> {
         val grouped = galleries.groupBy { authorKey(it) }
         val folders = grouped.map { (key, list) ->
-            val cover = selectCover(list)
-            val totalOpens = list.sumOf { openCount(it.gid) }
-            val score = weightedScore(list)
-            val latest = list.maxOfOrNull { it.time } ?: 0L
-            AuthorFolder(key, displayName(key, list, unknownLabel), list, cover, totalOpens, score, latest)
+            buildFolder(key, displayName(key, list, unknownLabel), list)
         }
-        return folders.sortedWith { a, b ->
-            val cmp = when (sortMode) {
-                SORT_AUTHOR_DESC -> compareAuthorFolder(a, b, descending = true)
-                SORT_OPEN_FREQ_DESC -> b.totalOpens.compareTo(a.totalOpens)
-                SORT_COUNT_DESC -> b.galleries.size.compareTo(a.galleries.size)
-                SORT_WEIGHTED_DESC -> b.weightedScore.compareTo(a.weightedScore)
-                SORT_RECENT_DESC -> b.latestTime.compareTo(a.latestTime)
-                else -> compareAuthorFolder(a, b, descending = false)
+        return sortFolders(folders, sortMode)
+    }
+
+    fun groupTagFolders(
+        galleries: List<DownloadInfo>,
+        namespace: String,
+        unknownLabel: String,
+        sortMode: Int = SORT_AUTHOR_ASC,
+    ): List<AuthorFolder> {
+        val grouped = LinkedHashMap<String, MutableList<DownloadInfo>>()
+        for (info in galleries) {
+            val keys = if (namespace == "parody") parodyKeys(info.gid) else characterKeys(info.gid)
+            if (keys.isEmpty()) {
+                grouped.getOrPut("") { ArrayList() }.add(info)
+            } else {
+                for (k in keys) {
+                    grouped.getOrPut(k.lowercase()) { ArrayList() }.add(info)
+                }
             }
-            if (cmp != 0) cmp else compareAuthorFolder(a, b, descending = false)
         }
+        val nameByKey = HashMap<String, String>()
+        for (info in galleries) {
+            val keys = if (namespace == "parody") parodyKeys(info.gid) else characterKeys(info.gid)
+            for (k in keys) {
+                nameByKey.putIfAbsent(k.lowercase(), k)
+            }
+        }
+        val folders = grouped.map { (key, list) ->
+            val label = if (key.isEmpty()) unknownLabel else nameByKey[key] ?: key
+            buildFolder(key, label, list)
+        }
+        return sortFolders(folders, sortMode)
+    }
+
+    private fun buildFolder(key: String, displayName: String, list: List<DownloadInfo>): AuthorFolder {
+        val cover = selectCover(list)
+        val totalOpens = list.sumOf { openCount(it.gid) }
+        val score = weightedScore(list)
+        val latest = list.maxOfOrNull { it.time } ?: 0L
+        return AuthorFolder(key, displayName, list, cover, totalOpens, score, latest)
+    }
+
+    private fun sortFolders(folders: List<AuthorFolder>, sortMode: Int): List<AuthorFolder> = folders.sortedWith { a, b ->
+        val cmp = when (sortMode) {
+            SORT_AUTHOR_DESC -> compareAuthorFolder(a, b, descending = true)
+            SORT_OPEN_FREQ_DESC -> b.totalOpens.compareTo(a.totalOpens)
+            SORT_COUNT_DESC -> b.galleries.size.compareTo(a.galleries.size)
+            SORT_WEIGHTED_DESC -> b.weightedScore.compareTo(a.weightedScore)
+            SORT_RECENT_DESC -> b.latestTime.compareTo(a.latestTime)
+            else -> compareAuthorFolder(a, b, descending = false)
+        }
+        if (cmp != 0) cmp else compareAuthorFolder(a, b, descending = false)
     }
 
     private fun compareAuthorFolder(a: AuthorFolder, b: AuthorFolder, descending: Boolean): Int {

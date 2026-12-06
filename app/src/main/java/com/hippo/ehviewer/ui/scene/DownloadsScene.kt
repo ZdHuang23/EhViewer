@@ -122,7 +122,14 @@ class DownloadsScene :
     private var authorViewMode = Settings.authorViewMode
     private var selectedAuthor: String? = Settings.authorViewSelected
     private var selectedAuthorTitle: String? = Settings.authorViewSelectedTitle
+    private var parodyViewMode = Settings.parodyViewMode
+    private var characterViewMode = Settings.characterViewMode
+    private var selectedParody: String? = Settings.parodyViewSelected
+    private var selectedParodyTitle: String? = Settings.parodyViewSelectedTitle
+    private var selectedCharacter: String? = Settings.characterViewSelected
+    private var selectedCharacterTitle: String? = Settings.characterViewSelectedTitle
     private var savedAuthorScrollState: Parcelable? = null
+    private var savedSubScrollState: Parcelable? = null
     private var authorFolders: List<com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder> = emptyList()
     private var mType = -1
     private var mInitPosition = -1
@@ -232,6 +239,14 @@ class DownloadsScene :
         if (authorViewMode && selectedAuthor != null) {
             mList = mList!!.filter { com.hippo.ehviewer.tags.AuthorIndex.authorKey(it) == selectedAuthor }.toMutableList()
         }
+        if (parodyViewMode && selectedParody != null) {
+            val sel = selectedParody!!
+            mList = mList!!.filter { matchesTagKey(com.hippo.ehviewer.tags.AuthorIndex.parodyKeys(it.gid), sel) }.toMutableList()
+        }
+        if (characterViewMode && selectedCharacter != null) {
+            val sel = selectedCharacter!!
+            mList = mList!!.filter { matchesTagKey(com.hippo.ehviewer.tags.AuthorIndex.characterKeys(it.gid), sel) }.toMutableList()
+        }
         if (mSort == 10) {
             mList = ArrayList(mList!!.shuffled())
         } else {
@@ -258,14 +273,25 @@ class DownloadsScene :
                 }
             }
         }
-        authorFolders = if (authorViewMode && selectedAuthor == null) {
-            com.hippo.ehviewer.tags.AuthorIndex.groupFolders(
+        authorFolders = when {
+            authorViewMode && selectedAuthor == null -> com.hippo.ehviewer.tags.AuthorIndex.groupFolders(
                 mList!!,
                 getString(R.string.download_author_unknown),
                 sortMode = authorSort,
             )
-        } else {
-            emptyList()
+            parodyViewMode && selectedParody == null -> com.hippo.ehviewer.tags.AuthorIndex.groupTagFolders(
+                mList!!,
+                namespace = "parody",
+                unknownLabel = getString(R.string.download_parody_unknown),
+                sortMode = authorSort,
+            )
+            characterViewMode && selectedCharacter == null -> com.hippo.ehviewer.tags.AuthorIndex.groupTagFolders(
+                mList!!,
+                namespace = "character",
+                unknownLabel = getString(R.string.download_character_unknown),
+                sortMode = authorSort,
+            )
+            else -> emptyList()
         }
 
         mAdapter?.notifyDataSetChanged()
@@ -275,12 +301,45 @@ class DownloadsScene :
         Settings.putAuthorViewMode(authorViewMode)
         Settings.putAuthorViewSelected(selectedAuthor)
         Settings.putAuthorViewSelectedTitle(selectedAuthorTitle)
+        Settings.parodyViewMode = parodyViewMode
+        Settings.characterViewMode = characterViewMode
+        Settings.parodyViewSelected = selectedParody
+        Settings.parodyViewSelectedTitle = selectedParodyTitle
+        Settings.characterViewSelected = selectedCharacter
+        Settings.characterViewSelectedTitle = selectedCharacterTitle
+    }
+
+    private fun isFolderLevel(): Boolean = when {
+        authorViewMode && selectedAuthor == null -> true
+        parodyViewMode && selectedParody == null -> true
+        characterViewMode && selectedCharacter == null -> true
+        else -> false
+    }
+
+    private fun matchesTagKey(keys: List<String>, selectedKey: String): Boolean = if (selectedKey.isEmpty()) {
+        keys.isEmpty()
+    } else {
+        keys.any { it.equals(selectedKey, ignoreCase = true) }
     }
 
     private fun openAuthorFolder(folder: com.hippo.ehviewer.tags.AuthorIndex.AuthorFolder) {
-        savedAuthorScrollState = mLayoutManager?.onSaveInstanceState()
-        selectedAuthor = folder.authorKey
-        selectedAuthorTitle = folder.displayName
+        when {
+            authorViewMode && selectedAuthor == null -> {
+                savedAuthorScrollState = mLayoutManager?.onSaveInstanceState()
+                selectedAuthor = folder.authorKey
+                selectedAuthorTitle = folder.displayName
+            }
+            parodyViewMode && selectedParody == null -> {
+                savedAuthorScrollState = mLayoutManager?.onSaveInstanceState()
+                selectedParody = folder.authorKey
+                selectedParodyTitle = folder.displayName
+            }
+            characterViewMode && selectedCharacter == null -> {
+                savedSubScrollState = mLayoutManager?.onSaveInstanceState()
+                selectedCharacter = folder.authorKey
+                selectedCharacterTitle = folder.displayName
+            }
+        }
         updateForLabel()
         updateView()
         mLayoutManager?.scrollToPositionWithOffset(0, 0)
@@ -292,10 +351,18 @@ class DownloadsScene :
             when {
                 authorViewMode && selectedAuthor != null -> "${selectedAuthorTitle ?: getString(R.string.download_author_unknown)} ($labelTitle)"
                 authorViewMode -> "${getString(R.string.download_author_view)} ($labelTitle)"
+                parodyViewMode && selectedParody != null && characterViewMode && selectedCharacter != null ->
+                    "${selectedParodyTitle ?: getString(R.string.download_parody_unknown)} / ${selectedCharacterTitle ?: getString(R.string.download_character_unknown)} ($labelTitle)"
+                parodyViewMode && selectedParody != null ->
+                    "${selectedParodyTitle ?: getString(R.string.download_parody_unknown)} ($labelTitle)"
+                parodyViewMode -> "${getString(R.string.download_parody_view)} ($labelTitle)"
+                characterViewMode && selectedCharacter != null ->
+                    "${selectedCharacterTitle ?: getString(R.string.download_character_unknown)} ($labelTitle)"
+                characterViewMode -> "${getString(R.string.download_character_view)} ($labelTitle)"
                 else -> getString(R.string.scene_download_title, labelTitle)
             },
         )
-        setMenuItemVisible(R.id.action_author_sort, authorViewMode && selectedAuthor == null)
+        setMenuItemVisible(R.id.action_author_sort, isFolderLevel())
     }
 
     private fun onInit() {
@@ -380,8 +447,10 @@ class DownloadsScene :
         updateTitle()
         setNavigationIcon(R.drawable.ic_baseline_menu_24)
         setMenuItemChecked(R.id.action_author_view, authorViewMode)
+        setMenuItemChecked(R.id.action_parody_view, parodyViewMode)
+        setMenuItemChecked(R.id.action_character_view, characterViewMode)
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
-        setMenuItemVisible(R.id.action_author_sort, authorViewMode && selectedAuthor == null)
+        setMenuItemVisible(R.id.action_author_sort, isFolderLevel())
     }
 
     private fun applyLayoutMode() {
@@ -468,10 +537,56 @@ class DownloadsScene :
         when (item.itemId) {
             R.id.action_author_view -> {
                 authorViewMode = !authorViewMode
+                if (authorViewMode) {
+                    parodyViewMode = false
+                    characterViewMode = false
+                    selectedParody = null
+                    selectedParodyTitle = null
+                    selectedCharacter = null
+                    selectedCharacterTitle = null
+                    setMenuItemChecked(R.id.action_parody_view, false)
+                    setMenuItemChecked(R.id.action_character_view, false)
+                }
                 selectedAuthor = null
                 selectedAuthorTitle = null
                 savedAuthorScrollState = null
+                savedSubScrollState = null
                 item.isChecked = authorViewMode
+                updateForLabel()
+                updateView()
+                return true
+            }
+            R.id.action_parody_view -> {
+                parodyViewMode = !parodyViewMode
+                if (parodyViewMode) {
+                    authorViewMode = false
+                    selectedAuthor = null
+                    selectedAuthorTitle = null
+                    setMenuItemChecked(R.id.action_author_view, false)
+                }
+                selectedParody = null
+                selectedParodyTitle = null
+                selectedCharacter = null
+                selectedCharacterTitle = null
+                savedAuthorScrollState = null
+                savedSubScrollState = null
+                item.isChecked = parodyViewMode
+                updateForLabel()
+                updateView()
+                return true
+            }
+            R.id.action_character_view -> {
+                characterViewMode = !characterViewMode
+                if (characterViewMode) {
+                    authorViewMode = false
+                    selectedAuthor = null
+                    selectedAuthorTitle = null
+                    setMenuItemChecked(R.id.action_author_view, false)
+                }
+                selectedCharacter = null
+                selectedCharacterTitle = null
+                savedSubScrollState = null
+                item.isChecked = characterViewMode
                 updateForLabel()
                 updateView()
                 return true
@@ -667,7 +782,7 @@ class DownloadsScene :
     }
 
     fun updateView() {
-        val empty = if (authorViewMode && selectedAuthor == null) {
+        val empty = if (isFolderLevel()) {
             authorFolders.isEmpty()
         } else {
             mList.isNullOrEmpty()
@@ -748,6 +863,20 @@ class DownloadsScene :
     override fun onBackPressed() {
         if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice) {
             mRecyclerView!!.outOfCustomChoiceMode()
+        } else if (characterViewMode && selectedCharacter != null) {
+            selectedCharacter = null
+            selectedCharacterTitle = null
+            updateForLabel()
+            updateView()
+            savedSubScrollState?.let { mLayoutManager?.onRestoreInstanceState(it) }
+            savedSubScrollState = null
+        } else if (parodyViewMode && selectedParody != null) {
+            selectedParody = null
+            selectedParodyTitle = null
+            updateForLabel()
+            updateView()
+            savedAuthorScrollState?.let { mLayoutManager?.onRestoreInstanceState(it) }
+            savedAuthorScrollState = null
         } else if (authorViewMode && selectedAuthor != null) {
             selectedAuthor = null
             selectedAuthorTitle = null
@@ -1237,7 +1366,7 @@ class DownloadsScene :
                 return
             }
             val index = recyclerView.getChildAdapterPosition(itemView)
-            if (authorViewMode && selectedAuthor == null) {
+            if (isFolderLevel()) {
                 if (thumb === v && index in authorFolders.indices) {
                     if (gridMode) {
                         openAuthorFolder(authorFolders[index])
@@ -1315,7 +1444,7 @@ class DownloadsScene :
             mListThumbWidth = mListThumbHeight * 2 / 3
         }
 
-        override fun getItemId(position: Int): Long = if (authorViewMode && selectedAuthor == null) {
+        override fun getItemId(position: Int): Long = if (isFolderLevel()) {
             if (position in authorFolders.indices) authorFolders[position].authorKey.hashCode().toLong() else 0L
         } else if (mList == null || position < 0 || position >= mList!!.size) {
             0
@@ -1350,7 +1479,7 @@ class DownloadsScene :
 
         override fun onBindViewHolder(holder: DownloadHolder, position: Int) {
             val isGrid = holder.itemViewType == TYPE_GRID
-            if (authorViewMode && selectedAuthor == null) {
+            if (isFolderLevel()) {
                 val idx = holder.bindingAdapterPosition
                 if (idx !in authorFolders.indices) return
                 val folder = authorFolders[idx]
@@ -1376,13 +1505,40 @@ class DownloadsScene :
                     holder.title.text = "${folder.displayName} | ${EhUtils.getSuitableTitle(cover)}"
                     holder.uploader?.text = getString(R.string.download_author_folder_summary, folder.galleries.size, folder.totalOpens)
                     holder.rating.rating = cover.rating
-                    holder.category.text = getString(R.string.download_author_badge)
-                    holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                    val badgeMode = Settings.authorBadgeMode
                     bindState(holder, cover, "")
                     holder.state?.visibility = View.GONE
                     holder.start?.visibility = View.GONE
                     holder.stop?.visibility = View.GONE
                     holder.move?.visibility = View.GONE
+                    when (badgeMode) {
+                        0 -> {
+                            holder.category.visibility = View.VISIBLE
+                            holder.category.text = getString(R.string.author_badge_count_fmt, folder.galleries.size)
+                            holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                        }
+                        1 -> {
+                            holder.category.visibility = View.VISIBLE
+                            holder.category.text = getString(R.string.author_badge_opens_fmt, folder.totalOpens)
+                            holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                        }
+                        2 -> {
+                            holder.category.visibility = View.VISIBLE
+                            val rated = folder.galleries.filter { it.rating >= 0f }
+                            holder.category.text = if (rated.isNotEmpty()) {
+                                String.format(java.util.Locale.US, "★%.1f", rated.sumOf { it.rating.toDouble() } / rated.size)
+                            } else {
+                                "-"
+                            }
+                            holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                        }
+                        3 -> {
+                            holder.category.visibility = View.VISIBLE
+                            holder.category.text = EhUtils.getCategory(cover.category)
+                            holder.category.setBackgroundColor(EhUtils.getCategoryColor(cover.category))
+                        }
+                        else -> holder.category.visibility = View.GONE
+                    }
                 }
                 ViewCompat.setTransitionName(
                     holder.thumb,
@@ -1469,14 +1625,14 @@ class DownloadsScene :
             position: Int,
             payloads: MutableList<Any>,
         ) {
-            if (payloads.any { it == PAYLOAD_STATE } && !(authorViewMode && selectedAuthor == null)) {
+            if (payloads.any { it == PAYLOAD_STATE } && !isFolderLevel()) {
                 mList?.let { if (position in it.indices) bindForState(holder, it[position]) }
             } else {
                 super.onBindViewHolder(holder, position, payloads)
             }
         }
 
-        override fun getItemCount(): Int = if (authorViewMode && selectedAuthor == null) {
+        override fun getItemCount(): Int = if (isFolderLevel()) {
             authorFolders.size
         } else if (mList == null) {
             0

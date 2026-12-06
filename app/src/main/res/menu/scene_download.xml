@@ -24,6 +24,16 @@
         android:title="@string/download_author_view"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_parody_view"
+        android:checkable="true"
+        android:title="@string/download_parody_view"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_character_view"
+        android:checkable="true"
+        android:title="@string/download_character_view"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_grid_mode"
         android:checkable="true"
         android:title="@string/download_grid_mode"

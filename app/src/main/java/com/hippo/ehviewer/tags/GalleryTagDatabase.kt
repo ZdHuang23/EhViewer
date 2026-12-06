@@ -103,6 +103,12 @@ abstract class GalleryTagDao {
 
     @Query("SELECT * FROM gallery_tags WHERE gid = :gid AND namespace IN ('artist', 'group')")
     abstract suspend fun authorTagsFor(gid: Long): List<GalleryTag>
+
+    @Query("SELECT * FROM gallery_tags WHERE namespace = 'parody'")
+    abstract suspend fun allParodyTags(): List<GalleryTag>
+
+    @Query("SELECT * FROM gallery_tags WHERE namespace = 'character'")
+    abstract suspend fun allCharacterTags(): List<GalleryTag>
 }
 
 @Dao
