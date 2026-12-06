@@ -1003,8 +1003,7 @@ object Settings {
         .filter { it.first.isNotBlank() }
         .joinToString("\n") { (term, enabled) -> "${if (enabled) "1" else "0"}|${term.trim()}" }
 
-    fun getFollowedUploaders(): List<Pair<String, Boolean>> =
-        parseToggleRules(getString(KEY_FOLLOWED_UPLOADERS, "") ?: "")
+    fun getFollowedUploaders(): List<Pair<String, Boolean>> = parseToggleRules(getString(KEY_FOLLOWED_UPLOADERS, "") ?: "")
 
     fun putFollowedUploaders(rules: List<Pair<String, Boolean>>) {
         putString(KEY_FOLLOWED_UPLOADERS, serializeToggleRules(rules))
