@@ -1059,6 +1059,18 @@ class GalleryActivity :
             if (provider.canScanAds) {
                 items.add(scanGalleryLabel)
             }
+            if (provider.canTranslate) {
+                items.add(
+                    getString(
+                        if (provider.isShowingTranslated) {
+                            R.string.translation_show_original
+                        } else {
+                            R.string.translation_show_translated
+                        },
+                    ),
+                )
+                items.add(getString(R.string.translation_retranslate_page))
+            }
         }
         pageDialogListener(builder, items.toTypedArray(), page)
         builder.show()
@@ -1074,6 +1086,23 @@ class GalleryActivity :
                 return@setItems
             }
             val provider = mGalleryProvider as? EhGalleryProvider
+            val showOriginalLabel = getString(R.string.translation_show_original)
+            val showTranslatedLabel = getString(R.string.translation_show_translated)
+            val retranslateLabel = getString(R.string.translation_retranslate_page)
+            if (provider != null && items[which] in listOf(showOriginalLabel, showTranslatedLabel)) {
+                val showingTranslated = provider.toggleTranslation(page)
+                Toast.makeText(
+                    this,
+                    if (showingTranslated) R.string.translation_switched_to_translated else R.string.translation_switched_to_original,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setItems
+            }
+            if (provider != null && items[which] == retranslateLabel) {
+                provider.retranslatePage(page)
+                Toast.makeText(this, R.string.translation_retranslating, Toast.LENGTH_SHORT).show()
+                return@setItems
+            }
             val tailPages = Settings.adTailPages
             val scanGalleryLabel = getString(R.string.ad_scan_gallery, tailPages)
             if (provider != null && items[which] in listOf(getString(R.string.ad_mark_page), getString(R.string.ad_mark_complete), scanGalleryLabel)) {

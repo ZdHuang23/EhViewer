@@ -779,4 +779,27 @@
     <string name="external_import_running">正在导入 %1$d/%2$d…</string>
     <string name="external_import_done">外部库导入完成：成功 %1$d 个，失败 %2$d 个</string>
     <string name="external_import_imported_mark">疑似已导入</string>
+    <string name="settings_read_translation_category">自动翻译（局域网 GPU 服务器）</string>
+    <string name="settings_read_auto_translate">自动翻译日文生肉画廊</string>
+    <string name="settings_read_auto_translate_summary">阅读时自动将日文原图发送到已配置的翻译服务器</string>
+    <string name="settings_read_translation_server_url">翻译服务器地址</string>
+    <string name="settings_read_translation_server_token">Bearer 访问令牌（可选）</string>
+    <string name="settings_read_translation_token_set">已配置</string>
+    <string name="settings_read_translation_token_unset">可选</string>
+    <string name="settings_read_translation_prefetch_count">预翻译页数</string>
+    <string name="settings_read_translation_test">测试连接</string>
+    <string name="settings_read_translation_test_summary">检查服务器健康状态与 GPU 信息</string>
+    <string name="settings_read_translation_testing">正在测试连接…</string>
+    <string name="settings_read_translation_url_empty">请先填写翻译服务器地址</string>
+    <string name="settings_read_translation_test_ok">GPU：%1$s\n显存：%2$d / %3$d MB\n引擎：%4$s\n队列深度：%5$d\n缓存条目：%6$d</string>
+    <string name="settings_read_translation_test_fail">连接失败：%1$s</string>
+    <string name="settings_read_translation_clear_cache">清除译图缓存</string>
+    <string name="settings_read_translation_cache_size">缓存占用：%1$s MB</string>
+    <string name="settings_read_translation_cache_cleared">译图缓存已清除</string>
+    <string name="translation_show_original">切换为原图</string>
+    <string name="translation_show_translated">切换为译图</string>
+    <string name="translation_retranslate_page">重新翻译本页</string>
+    <string name="translation_switched_to_original">已切换为原图</string>
+    <string name="translation_switched_to_translated">已切换为译图</string>
+    <string name="translation_retranslating">正在重新翻译本页…</string>
 </resources>

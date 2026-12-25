@@ -144,4 +144,50 @@
         app:iconSpaceReserved="false"
         app:showSeekBarValue="true" />
 
+    <PreferenceCategory
+        android:title="@string/settings_read_translation_category"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="auto_translate_enabled"
+            android:summary="@string/settings_read_auto_translate_summary"
+            android:title="@string/settings_read_auto_translate"
+            app:iconSpaceReserved="false" />
+
+        <EditTextPreference
+            android:dialogTitle="@string/settings_read_translation_server_url"
+            android:key="translation_server_url"
+            android:title="@string/settings_read_translation_server_url"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            android:dialogTitle="@string/settings_read_translation_server_token"
+            android:key="translation_server_token"
+            android:title="@string/settings_read_translation_server_token"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            android:defaultValue="2"
+            android:key="translation_prefetch_count"
+            android:max="5"
+            android:title="@string/settings_read_translation_prefetch_count"
+            app:iconSpaceReserved="false"
+            app:min="0"
+            app:showSeekBarValue="true" />
+
+        <Preference
+            android:key="translation_test_connection"
+            android:summary="@string/settings_read_translation_test_summary"
+            android:title="@string/settings_read_translation_test"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="translation_clear_cache"
+            android:title="@string/settings_read_translation_clear_cache"
+            app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
+
 </PreferenceScreen>

@@ -847,4 +847,27 @@
     <string name="external_import_running">Importing %1$d/%2$d…</string>
     <string name="external_import_done">Imported %1$d galleries (failed %2$d)</string>
     <string name="external_import_imported_mark">Already imported</string>
+    <string name="settings_read_translation_category">Auto-translation (LAN GPU server)</string>
+    <string name="settings_read_auto_translate">Auto-translate Japanese galleries</string>
+    <string name="settings_read_auto_translate_summary">Automatically send Japanese raw pages to the configured translation server</string>
+    <string name="settings_read_translation_server_url">Translation server URL</string>
+    <string name="settings_read_translation_server_token">Bearer token (optional)</string>
+    <string name="settings_read_translation_token_set">Configured</string>
+    <string name="settings_read_translation_token_unset">Optional</string>
+    <string name="settings_read_translation_prefetch_count">Prefetch pages</string>
+    <string name="settings_read_translation_test">Test connection</string>
+    <string name="settings_read_translation_test_summary">Check server health and GPU status</string>
+    <string name="settings_read_translation_testing">Testing connection…</string>
+    <string name="settings_read_translation_url_empty">Please enter a translation server URL first</string>
+    <string name="settings_read_translation_test_ok">GPU: %1$s\nVRAM: %2$d / %3$d MB\nEngine: %4$s\nQueue depth: %5$d\nCache entries: %6$d</string>
+    <string name="settings_read_translation_test_fail">Connection failed: %1$s</string>
+    <string name="settings_read_translation_clear_cache">Clear translation cache</string>
+    <string name="settings_read_translation_cache_size">Cache size: %1$s MB</string>
+    <string name="settings_read_translation_cache_cleared">Translation cache cleared</string>
+    <string name="translation_show_original">Switch to original</string>
+    <string name="translation_show_translated">Switch to translated</string>
+    <string name="translation_retranslate_page">Retranslate this page</string>
+    <string name="translation_switched_to_original">Showing original images</string>
+    <string name="translation_switched_to_translated">Showing translated images</string>
+    <string name="translation_retranslating">Retranslating current page…</string>
 </resources>

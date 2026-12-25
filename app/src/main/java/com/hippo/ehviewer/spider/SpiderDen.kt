@@ -30,6 +30,7 @@ import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.gallery.GalleryProvider2.Companion.SUPPORT_IMAGE_EXTENSIONS
 import com.hippo.image.UniFileSource
 import com.hippo.unifile.UniFile
+import com.hippo.unifile.openInputStream
 import com.hippo.unifile.openOutputStream
 import com.hippo.unifile.sha1
 import com.hippo.util.runInterruptibleOkio
@@ -274,6 +275,23 @@ class SpiderDen(
         return sCache.openSnapshot(key)?.use { it.metadata.toFile().readText() }
             ?: downloadDir?.let { findImageFile(it, index) }
                 ?.name.let { FileUtils.getExtensionFromFilename(it) }
+    }
+
+    fun readImageBytes(index: Int): Pair<ByteArray, String>? {
+        if (isAdPage(index)) return null
+        if (mode == SpiderQueen.MODE_READ) {
+            val key = getImageKey(mGid, index)
+            sCache.openSnapshot(key)?.use { snapshot ->
+                val ext = snapshot.metadata.toFile().readText().trim().trimStart('.').ifEmpty { "jpg" }
+                val bytes = runCatching { snapshot.data.toFile().readBytes() }.getOrNull() ?: return null
+                return bytes to ext
+            }
+        }
+        val dir = downloadDir ?: return null
+        val file = findImageFile(dir, index) ?: return null
+        val ext = FileUtils.getExtensionFromFilename(file.name)?.trim()?.trimStart('.')?.ifEmpty { "jpg" } ?: "jpg"
+        val bytes = runCatching { file.openInputStream().use { it.readBytes() } }.getOrNull() ?: return null
+        return bytes to ext
     }
 
     fun getImageSource(index: Int): UniFileSource? {

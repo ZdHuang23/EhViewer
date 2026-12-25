@@ -125,6 +125,18 @@ object Settings {
     private const val DEFAULT_CUSTOM_SCREEN_LIGHTNESS = false
     private const val KEY_SCREEN_LIGHTNESS = "screen_lightness"
     private const val DEFAULT_SCREEN_LIGHTNESS = 50
+    const val KEY_AUTO_TRANSLATE_ENABLED = "auto_translate_enabled"
+    private const val DEFAULT_AUTO_TRANSLATE_ENABLED = false
+    const val KEY_TRANSLATION_SERVER_URL = "translation_server_url"
+    private const val DEFAULT_TRANSLATION_SERVER_URL = ""
+    const val KEY_TRANSLATION_SERVER_TOKEN = "translation_server_token"
+    private const val DEFAULT_TRANSLATION_SERVER_TOKEN = ""
+    const val KEY_TRANSLATION_PREFETCH_COUNT = "translation_prefetch_count"
+    private const val DEFAULT_TRANSLATION_PREFETCH_COUNT = 2
+    const val KEY_TRANSLATION_MAX_SIDE = "translation_max_side"
+    private const val DEFAULT_TRANSLATION_MAX_SIDE = 2048
+    const val KEY_TRANSLATION_CACHE_SIZE_MB = "translation_cache_size_mb"
+    private const val DEFAULT_TRANSLATION_CACHE_SIZE_MB = 512
 
     /********************
      ****** Download
@@ -581,6 +593,42 @@ object Settings {
         get() = getInt(KEY_SCREEN_LIGHTNESS, DEFAULT_SCREEN_LIGHTNESS)
     fun putScreenLightness(value: Int) {
         putInt(KEY_SCREEN_LIGHTNESS, value)
+    }
+
+    val autoTranslateEnabled: Boolean
+        get() = getBoolean(KEY_AUTO_TRANSLATE_ENABLED, DEFAULT_AUTO_TRANSLATE_ENABLED)
+    fun putAutoTranslateEnabled(value: Boolean) {
+        putBoolean(KEY_AUTO_TRANSLATE_ENABLED, value)
+    }
+
+    val translationServerUrl: String
+        get() = getString(KEY_TRANSLATION_SERVER_URL, DEFAULT_TRANSLATION_SERVER_URL) ?: DEFAULT_TRANSLATION_SERVER_URL
+    fun putTranslationServerUrl(value: String) {
+        putString(KEY_TRANSLATION_SERVER_URL, value)
+    }
+
+    val translationServerToken: String
+        get() = getString(KEY_TRANSLATION_SERVER_TOKEN, DEFAULT_TRANSLATION_SERVER_TOKEN) ?: DEFAULT_TRANSLATION_SERVER_TOKEN
+    fun putTranslationServerToken(value: String) {
+        putString(KEY_TRANSLATION_SERVER_TOKEN, value)
+    }
+
+    val translationPrefetchCount: Int
+        get() = getInt(KEY_TRANSLATION_PREFETCH_COUNT, DEFAULT_TRANSLATION_PREFETCH_COUNT).coerceIn(0, 5)
+    fun putTranslationPrefetchCount(value: Int) {
+        putInt(KEY_TRANSLATION_PREFETCH_COUNT, value.coerceIn(0, 5))
+    }
+
+    val translationMaxSide: Int
+        get() = getInt(KEY_TRANSLATION_MAX_SIDE, DEFAULT_TRANSLATION_MAX_SIDE).coerceAtLeast(512)
+    fun putTranslationMaxSide(value: Int) {
+        putInt(KEY_TRANSLATION_MAX_SIDE, value.coerceAtLeast(512))
+    }
+
+    val translationCacheSizeMb: Int
+        get() = getInt(KEY_TRANSLATION_CACHE_SIZE_MB, DEFAULT_TRANSLATION_CACHE_SIZE_MB).coerceAtLeast(32)
+    fun putTranslationCacheSizeMb(value: Int) {
+        putInt(KEY_TRANSLATION_CACHE_SIZE_MB, value.coerceAtLeast(32))
     }
 
     val downloadLocation: UniFile?

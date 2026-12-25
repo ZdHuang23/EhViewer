@@ -416,6 +416,15 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
+    fun readImageBytes(index: Int): Pair<ByteArray, String>? {
+        val state = getPageState(index)
+        return if (STATE_FINISHED != state) {
+            null
+        } else {
+            mSpiderDen.readImageBytes(index)
+        }
+    }
+
     val startPage: Int
         get() = mSpiderInfo.startPage
 
