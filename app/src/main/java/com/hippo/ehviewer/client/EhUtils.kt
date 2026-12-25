@@ -37,6 +37,7 @@ object EhUtils {
     const val ALL_CATEGORY = 0x3ff
     const val PRIVATE = 0x400
     const val UNKNOWN = 0x800
+    const val LOCAL = 0x1000
 
     // https://youtrack.jetbrains.com/issue/KT-4749
     private const val BG_COLOR_DOUJINSHI = 0xfff44336u
@@ -49,6 +50,7 @@ object EhUtils {
     private const val BG_COLOR_COSPLAY = 0xff9c27b0u
     private const val BG_COLOR_ASIAN_PORN = 0xff9575cdu
     private const val BG_COLOR_MISC = 0xfff06292u
+    private const val BG_COLOR_LOCAL = 0xff607d8bu
     private const val BG_COLOR_UNKNOWN = 0xff000000u
 
     // Remove [XXX], (XXX), {XXX}, ~XXX~ stuff
@@ -74,6 +76,7 @@ object EhUtils {
         NON_H to arrayOf("non-h"),
         WESTERN to arrayOf("western"),
         PRIVATE to arrayOf("private"),
+        LOCAL to arrayOf("local"),
         UNKNOWN to arrayOf("unknown"),
     )
     private val CATEGORY_STRINGS = CATEGORY_VALUES.entries.map { (k, v) -> v to k }
@@ -111,6 +114,7 @@ object EhUtils {
         COSPLAY -> BG_COLOR_COSPLAY
         ASIAN_PORN -> BG_COLOR_ASIAN_PORN
         MISC -> BG_COLOR_MISC
+        LOCAL -> BG_COLOR_LOCAL
         else -> BG_COLOR_UNKNOWN
     }.toInt()
 

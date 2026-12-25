@@ -147,6 +147,12 @@ object Settings {
     private const val DEFAULT_PRELOAD_IMAGE = 5
     const val KEY_DOWNLOAD_ORIGIN_IMAGE = "download_origin_image_"
     private const val DEFAULT_DOWNLOAD_ORIGIN_IMAGE = 0
+    const val KEY_AD_TAIL_PAGES = "ad_tail_pages"
+    const val DEFAULT_AD_TAIL_PAGES = com.hippo.ehviewer.ads.AdRecord.DEFAULT_TAIL_PAGES
+    const val KEY_SEARCH_CATEGORY = "search_category"
+    private const val DEFAULT_SEARCH_CATEGORY = 0
+    const val KEY_AUTHOR_VIEW_SORT = "author_view_sort"
+    private const val DEFAULT_AUTHOR_VIEW_SORT = 0
 
     /********************
      ****** Privacy and Security
@@ -261,6 +267,31 @@ object Settings {
     private const val DEFAULT_CLIPBOARD_TEXT_HASH_CODE = 0
     private const val KEY_ARCHIVE_PASSWDS = "archive_passwds"
     private const val KEY_NOTIFICATION_REQUIRED = "notification_required"
+    private const val KEY_AUTHOR_VIEW_MODE = "author_view_mode"
+    private const val KEY_AUTHOR_VIEW_SELECTED = "author_view_selected"
+    private const val KEY_AUTHOR_VIEW_SELECTED_TITLE = "author_view_selected_title"
+    private const val KEY_AUTHOR_BLACKLIST = "author_blacklist"
+    private const val DEFAULT_AUTHOR_BLACKLIST = "禁漫漢化組\n禁漫汉化组"
+    private const val KEY_DOWNLOAD_GRID_MODE = "download_grid_mode"
+    private const val KEY_SEARCH_ENABLE_ADVANCE = "search_enable_advance"
+    private const val KEY_SEARCH_ADVANCE_FLAGS = "search_advance_flags"
+    private const val KEY_SEARCH_MIN_RATING = "search_min_rating"
+    private const val KEY_SEARCH_PAGE_FROM = "search_page_from"
+    private const val KEY_SEARCH_PAGE_TO = "search_page_to"
+    const val KEY_SEARCH_LANGUAGE_FILTER = "search_language_filter"
+    const val KEY_AUTHOR_BADGE_MODE = "author_badge_mode"
+    private const val KEY_PARODY_VIEW_MODE = "parody_view_mode"
+    private const val KEY_CHARACTER_VIEW_MODE = "character_view_mode"
+    private const val KEY_PARODY_VIEW_SELECTED = "parody_view_selected"
+    private const val KEY_PARODY_VIEW_SELECTED_TITLE = "parody_view_selected_title"
+    private const val KEY_CHARACTER_VIEW_SELECTED = "character_view_selected"
+    private const val KEY_CHARACTER_VIEW_SELECTED_TITLE = "character_view_selected_title"
+    private const val KEY_SEARCH_TAG_BLOCKLIST = "search_tag_blocklist"
+    private const val DEFAULT_SEARCH_TAG_BLOCKLIST = "0|扶她"
+    private const val KEY_FOLLOWED_UPLOADERS = "followed_uploaders"
+    private const val KEY_UPLOADER_VIEW_MODE = "uploader_view_mode"
+    private const val KEY_UPLOADER_VIEW_SELECTED = "uploader_view_selected"
+    private const val KEY_UPLOADER_VIEW_SELECTED_TITLE = "uploader_view_selected_title"
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -588,6 +619,17 @@ object Settings {
     val preloadImage: Int
         get() = getIntFromStr(KEY_PRELOAD_IMAGE, DEFAULT_PRELOAD_IMAGE)
 
+    val adTailPages: Int
+        get() = getInt(KEY_AD_TAIL_PAGES, DEFAULT_AD_TAIL_PAGES).coerceAtLeast(1)
+
+    var searchCategory: Int
+        get() = getInt(KEY_SEARCH_CATEGORY, DEFAULT_SEARCH_CATEGORY)
+        set(value) = putInt(KEY_SEARCH_CATEGORY, value)
+
+    var authorViewSort: Int
+        get() = getInt(KEY_AUTHOR_VIEW_SORT, DEFAULT_AUTHOR_VIEW_SORT)
+        set(value) = putInt(KEY_AUTHOR_VIEW_SORT, value)
+
     fun getDownloadOriginImage(mode: Boolean): Boolean = when (getIntFromStr(KEY_DOWNLOAD_ORIGIN_IMAGE, DEFAULT_DOWNLOAD_ORIGIN_IMAGE)) {
         2 -> mode
         1 -> true
@@ -830,5 +872,165 @@ object Settings {
         get() = getBoolean(KEY_NOTIFICATION_REQUIRED, false)
     fun putNotificationRequired() {
         putBoolean(KEY_NOTIFICATION_REQUIRED, true)
+    }
+
+    val authorViewMode: Boolean
+        get() = getBoolean(KEY_AUTHOR_VIEW_MODE, false)
+    fun putAuthorViewMode(value: Boolean) {
+        putBoolean(KEY_AUTHOR_VIEW_MODE, value)
+    }
+
+    val authorViewSelected: String?
+        get() = getString(KEY_AUTHOR_VIEW_SELECTED, null)
+    fun putAuthorViewSelected(value: String?) {
+        putString(KEY_AUTHOR_VIEW_SELECTED, value)
+    }
+
+    val authorViewSelectedTitle: String?
+        get() = getString(KEY_AUTHOR_VIEW_SELECTED_TITLE, null)
+    fun putAuthorViewSelectedTitle(value: String?) {
+        putString(KEY_AUTHOR_VIEW_SELECTED_TITLE, value)
+    }
+
+    val authorBlacklist: String
+        get() = getString(KEY_AUTHOR_BLACKLIST, DEFAULT_AUTHOR_BLACKLIST) ?: DEFAULT_AUTHOR_BLACKLIST
+    fun putAuthorBlacklist(value: String) {
+        putString(KEY_AUTHOR_BLACKLIST, value)
+    }
+
+    fun authorBlacklistSet(): Set<String> = authorBlacklist
+        .split('\n', '\r', ',', '，')
+        .asSequence()
+        .map { it.trim().replace(" ", "").lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
+    var downloadGridMode: Boolean
+        get() = getBoolean(KEY_DOWNLOAD_GRID_MODE, false)
+        set(value) = putBoolean(KEY_DOWNLOAD_GRID_MODE, value)
+
+    var searchEnableAdvance: Boolean
+        get() = getBoolean(KEY_SEARCH_ENABLE_ADVANCE, false)
+        set(value) = putBoolean(KEY_SEARCH_ENABLE_ADVANCE, value)
+
+    var searchAdvanceFlags: Int
+        get() = getInt(KEY_SEARCH_ADVANCE_FLAGS, 0)
+        set(value) = putInt(KEY_SEARCH_ADVANCE_FLAGS, value)
+
+    var searchMinRating: Int
+        get() = getInt(KEY_SEARCH_MIN_RATING, -1)
+        set(value) = putInt(KEY_SEARCH_MIN_RATING, value)
+
+    var searchPageFrom: Int
+        get() = getInt(KEY_SEARCH_PAGE_FROM, -1)
+        set(value) = putInt(KEY_SEARCH_PAGE_FROM, value)
+
+    var searchPageTo: Int
+        get() = getInt(KEY_SEARCH_PAGE_TO, -1)
+        set(value) = putInt(KEY_SEARCH_PAGE_TO, value)
+
+    val searchLanguageFilter: Int
+        get() = getString(KEY_SEARCH_LANGUAGE_FILTER, "0")?.toIntOrNull() ?: 0
+
+    val authorBadgeMode: Int
+        get() = getString(KEY_AUTHOR_BADGE_MODE, "0")?.toIntOrNull() ?: 0
+
+    var parodyViewMode: Boolean
+        get() = getBoolean(KEY_PARODY_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_PARODY_VIEW_MODE, value)
+
+    var characterViewMode: Boolean
+        get() = getBoolean(KEY_CHARACTER_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_CHARACTER_VIEW_MODE, value)
+
+    var parodyViewSelected: String?
+        get() = getString(KEY_PARODY_VIEW_SELECTED, null)
+        set(value) = putString(KEY_PARODY_VIEW_SELECTED, value)
+
+    var parodyViewSelectedTitle: String?
+        get() = getString(KEY_PARODY_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_PARODY_VIEW_SELECTED_TITLE, value)
+
+    var characterViewSelected: String?
+        get() = getString(KEY_CHARACTER_VIEW_SELECTED, null)
+        set(value) = putString(KEY_CHARACTER_VIEW_SELECTED, value)
+
+    var characterViewSelectedTitle: String?
+        get() = getString(KEY_CHARACTER_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_CHARACTER_VIEW_SELECTED_TITLE, value)
+
+    fun getSearchBlockRules(): List<Pair<String, Boolean>> = parseToggleRules(getString(KEY_SEARCH_TAG_BLOCKLIST, DEFAULT_SEARCH_TAG_BLOCKLIST) ?: DEFAULT_SEARCH_TAG_BLOCKLIST)
+
+    fun putSearchBlockRules(rules: List<Pair<String, Boolean>>) {
+        putString(KEY_SEARCH_TAG_BLOCKLIST, serializeToggleRules(rules))
+    }
+
+    fun enabledSearchBlockTerms(): List<String> = getSearchBlockRules()
+        .filter { it.second }
+        .map { it.first.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+
+    private fun parseToggleRules(raw: String): List<Pair<String, Boolean>> = raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .mapNotNull { line ->
+            val idx = line.indexOf('|')
+            if (idx == 1 && (line[0] == '0' || line[0] == '1')) {
+                val term = line.substring(2).trim()
+                if (term.isNotEmpty()) term to (line[0] == '1') else null
+            } else {
+                line to true
+            }
+        }
+        .toList()
+
+    private fun serializeToggleRules(rules: List<Pair<String, Boolean>>): String = rules
+        .filter { it.first.isNotBlank() }
+        .joinToString("\n") { (term, enabled) -> "${if (enabled) "1" else "0"}|${term.trim()}" }
+
+    fun getFollowedUploaders(): List<Pair<String, Boolean>> = parseToggleRules(getString(KEY_FOLLOWED_UPLOADERS, "") ?: "")
+
+    fun putFollowedUploaders(rules: List<Pair<String, Boolean>>) {
+        putString(KEY_FOLLOWED_UPLOADERS, serializeToggleRules(rules))
+    }
+
+    fun enabledFollowedUploaders(): List<String> = getFollowedUploaders()
+        .filter { it.second }
+        .map { it.first.trim() }
+        .filter { it.isNotEmpty() }
+
+    var uploaderViewMode: Boolean
+        get() = getBoolean(KEY_UPLOADER_VIEW_MODE, false)
+        set(value) = putBoolean(KEY_UPLOADER_VIEW_MODE, value)
+
+    var uploaderViewSelected: String?
+        get() = getString(KEY_UPLOADER_VIEW_SELECTED, null)
+        set(value) = putString(KEY_UPLOADER_VIEW_SELECTED, value)
+
+    var uploaderViewSelectedTitle: String?
+        get() = getString(KEY_UPLOADER_VIEW_SELECTED_TITLE, null)
+        set(value) = putString(KEY_UPLOADER_VIEW_SELECTED_TITLE, value)
+
+    fun isUploaderFollowed(name: String): Boolean = getFollowedUploaders()
+        .any { it.second && it.first.equals(name.trim(), ignoreCase = true) }
+
+    fun toggleFollowUploader(name: String): Boolean {
+        val trimmed = name.trim()
+        val list = getFollowedUploaders().toMutableList()
+        val idx = list.indexOfFirst { it.first.equals(trimmed, ignoreCase = true) }
+        val nowFollowed = if (idx >= 0) {
+            val next = !list[idx].second
+            if (next) {
+                list[idx] = trimmed to true
+            } else {
+                list.removeAt(idx)
+            }
+            next
+        } else {
+            list.add(0, trimmed to true)
+            true
+        }
+        putFollowedUploaders(list)
+        return nowFollowed
     }
 }

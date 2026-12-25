@@ -111,16 +111,29 @@ class SearchLayout @JvmOverloads constructor(
         val normalView = mInflater!!.inflate(R.layout.search_normal, null)
         mNormalView = normalView
         mCategoryTable = normalView.findViewById(R.id.search_category_table)
+        val savedCategory = com.hippo.ehviewer.Settings.searchCategory
+        if (savedCategory != com.hippo.ehviewer.client.EhUtils.NONE) {
+            mCategoryTable!!.category = savedCategory
+        }
+        mCategoryTable!!.setOnCategoryChangeListener { category ->
+            com.hippo.ehviewer.Settings.searchCategory = category
+        }
         mNormalSearchMode = normalView.findViewById(R.id.normal_search_mode)
         mNormalSearchModeHelp = normalView.findViewById(R.id.normal_search_mode_help)
         mEnableAdvanceSwitch = normalView.findViewById(R.id.search_enable_advance)
         mNormalSearchModeHelp!!.setOnClickListener(this)
+        mEnableAdvance = com.hippo.ehviewer.Settings.searchEnableAdvance
+        mEnableAdvanceSwitch!!.isChecked = mEnableAdvance
         mEnableAdvanceSwitch!!.setOnCheckedChangeListener(this)
         mEnableAdvanceSwitch!!.setSwitchPadding(resources.getDimensionPixelSize(R.dimen.switch_padding))
 
         // Create advance view
         mAdvanceView = mInflater!!.inflate(R.layout.search_advance, null)
         mTableAdvanceSearch = mAdvanceView!!.findViewById(R.id.search_advance_search_table)
+        mTableAdvanceSearch!!.advanceSearch = com.hippo.ehviewer.Settings.searchAdvanceFlags
+        mTableAdvanceSearch!!.minRating = com.hippo.ehviewer.Settings.searchMinRating
+        mTableAdvanceSearch!!.pageFrom = com.hippo.ehviewer.Settings.searchPageFrom
+        mTableAdvanceSearch!!.pageTo = com.hippo.ehviewer.Settings.searchPageTo
 
         // Create image view
         mImageView = mInflater!!.inflate(R.layout.search_image, null) as ImageSearchLayout
@@ -194,6 +207,7 @@ class SearchLayout @JvmOverloads constructor(
 
     override fun onCheckedChanged(buttonView: CompoundButton, isChecked: Boolean) {
         if (buttonView === mEnableAdvanceSwitch) {
+            com.hippo.ehviewer.Settings.searchEnableAdvance = isChecked
             post {
                 mEnableAdvance = isChecked
                 if (mSearchMode == SEARCH_MODE_NORMAL) {
@@ -230,7 +244,10 @@ class SearchLayout @JvmOverloads constructor(
                     }
                 }
                 urlBuilder.keyword = query
-                urlBuilder.category = mCategoryTable!!.category
+                val category = mCategoryTable!!.category
+                com.hippo.ehviewer.Settings.searchCategory = category
+                urlBuilder.category = category
+                com.hippo.ehviewer.Settings.searchEnableAdvance = mEnableAdvance
                 if (mEnableAdvance) {
                     urlBuilder.advanceSearch = mTableAdvanceSearch!!.advanceSearch
                     urlBuilder.minRating = mTableAdvanceSearch!!.minRating
@@ -247,6 +264,10 @@ class SearchLayout @JvmOverloads constructor(
                     }
                     urlBuilder.pageFrom = pageFrom
                     urlBuilder.pageTo = pageTo
+                    com.hippo.ehviewer.Settings.searchAdvanceFlags = urlBuilder.advanceSearch
+                    com.hippo.ehviewer.Settings.searchMinRating = urlBuilder.minRating
+                    com.hippo.ehviewer.Settings.searchPageFrom = pageFrom
+                    com.hippo.ehviewer.Settings.searchPageTo = pageTo
                 }
             }
             SEARCH_MODE_IMAGE -> {
