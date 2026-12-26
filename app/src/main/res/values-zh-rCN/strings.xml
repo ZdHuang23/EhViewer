@@ -733,6 +733,9 @@
     <string name="local_import_failed">导入失败：未找到可读图片或压缩包受加密保护</string>
     <string name="local_edit_tags">编辑本地标签</string>
     <string name="local_edit_tags_hint">输入标签（支持中英文联想，如 artist:xxx）</string>
+    <string name="tag_editor_hint">搜索标签或直接输入…</string>
+    <string name="tag_editor_empty">暂未选择标签</string>
+    <string name="tag_editor_add_custom">添加自定义标签：%1$s</string>
     <string name="ad_storage_tap_to_scan">点击计算下载与缓存占用（避免后台自动扫描）</string>
     <string name="followed_uploaders">关注的上传者清单</string>
     <string name="followed_uploaders_summary">管理本地保存的关注上传者，用于在线/本地 Timeline</string>
@@ -771,7 +774,7 @@
     <string name="external_import_toggle_all">全选 / 反选</string>
     <string name="external_import_step2_title">确认画廊标题与标签（%1$d/%2$d）</string>
     <string name="external_import_title_label">画廊标题</string>
-    <string name="external_import_tags_label">标签（每行或逗号分隔，格式如 artist:名称）</string>
+    <string name="external_import_tags_label">标签</string>
     <string name="external_import_confirm_next">确认并下一本</string>
     <string name="external_import_start">开始导入</string>
     <string name="external_import_accept_rest">其余按默认导入</string>

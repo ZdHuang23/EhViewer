@@ -803,6 +803,9 @@
     <string name="local_import_failed">Import failed: no readable images found</string>
     <string name="local_edit_tags">Edit local tags</string>
     <string name="local_edit_tags_hint">Enter tag (e.g. artist:name or Chinese)</string>
+    <string name="tag_editor_hint">Search or type a tag…</string>
+    <string name="tag_editor_empty">No tags selected yet</string>
+    <string name="tag_editor_add_custom">Add custom tag: %1$s</string>
     <string name="ad_storage_tap_to_scan">Tap to calculate storage usage</string>
     <string name="followed_uploaders">Followed uploaders</string>
     <string name="followed_uploaders_summary">Manage followed uploaders for Timeline</string>
@@ -839,7 +842,7 @@
     <string name="external_import_toggle_all">Select / Deselect all</string>
     <string name="external_import_step2_title">Confirm title and tags (%1$d/%2$d)</string>
     <string name="external_import_title_label">Gallery title</string>
-    <string name="external_import_tags_label">Tags (one per line or comma-separated, e.g. artist:name)</string>
+    <string name="external_import_tags_label">Tags</string>
     <string name="external_import_confirm_next">Confirm &amp; Next</string>
     <string name="external_import_start">Start import</string>
     <string name="external_import_accept_rest">Accept defaults for rest</string>

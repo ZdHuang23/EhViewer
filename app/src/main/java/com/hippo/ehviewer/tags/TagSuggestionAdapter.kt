@@ -9,18 +9,29 @@ import android.widget.Filter
 import android.widget.Filterable
 import android.widget.TextView
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhTagDatabase
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 
-class TagSuggestionAdapter(private val context: Context) : BaseAdapter(), Filterable {
-    private data class Suggestion(val replacement: String, val label: String, val translation: String?)
+class TagSuggestionAdapter(
+    private val context: Context,
+    private val excludedKeys: () -> Set<String> = { emptySet() },
+    private val allowCustomEntry: Boolean = false,
+) : BaseAdapter(), Filterable {
+    private data class Suggestion(
+        val replacement: String,
+        val label: String,
+        val translation: String?,
+        val isCustom: Boolean = false,
+    )
     private var suggestions = emptyList<Suggestion>()
     override fun getCount(): Int = suggestions.size
     override fun getItem(position: Int): Any = suggestions[position]
     override fun getItemId(position: Int): Long = position.toLong()
+    fun getSuggestionReplacement(position: Int): String? = suggestions.getOrNull(position)?.replacement
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = convertView ?: LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_2, parent, false)
         val item = suggestions[position]
@@ -67,7 +78,44 @@ class TagSuggestionAdapter(private val context: Context) : BaseAdapter(), Filter
                         }
                 }
             }
-            val unique = results.distinctBy { TagQuery.canonicalNamespace(it.label.substringBefore(':', "")) + ":" + it.label.substringAfter(':') }.take(30)
+            val excluded = excludedKeys()
+            val unique = results
+                .distinctBy {
+                    TagInputParser.canonicalKey(
+                        it.label.substringBefore(':', ""),
+                        it.label.substringAfter(':'),
+                    )
+                }
+                .filterNot {
+                    TagInputParser.canonicalKey(
+                        it.label.substringBefore(':', ""),
+                        it.label.substringAfter(':'),
+                    ) in excluded
+                }
+                .take(30)
+                .toMutableList()
+            if (allowCustomEntry && token.trim().isNotEmpty()) {
+                val parsed = TagInputParser.parseWithAppDb(token)
+                if (parsed != null) {
+                    val key = TagInputParser.canonicalKey(parsed.first, parsed.second)
+                    val alreadyExists = key in excluded || unique.any {
+                        TagInputParser.canonicalKey(
+                            it.label.substringBefore(':', ""),
+                            it.label.substringAfter(':'),
+                        ) == key
+                    }
+                    if (!alreadyExists) {
+                        unique.add(
+                            Suggestion(
+                                replacement = key,
+                                label = context.getString(R.string.tag_editor_add_custom, token.trim()),
+                                translation = key,
+                                isCustom = true,
+                            ),
+                        )
+                    }
+                }
+            }
             return FilterResults().apply {
                 values = unique
                 count = unique.size

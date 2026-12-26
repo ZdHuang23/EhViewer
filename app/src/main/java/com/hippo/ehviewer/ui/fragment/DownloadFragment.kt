@@ -509,22 +509,18 @@ class DownloadFragment : BasePreferenceFragment() {
             textSize = 12f
             setPadding(0, pad / 2, 0, 0)
         }
-        val tagsInput = android.widget.EditText(ctx).apply {
-            setText(item.tags.joinToString("\n") { "${it.first}:${it.second}" })
-            minLines = 3
-            maxLines = 8
+        val tagEditor = com.hippo.ehviewer.tags.TagChipEditorView(ctx).apply {
+            setTags(item.tags)
         }
         container.addView(titleHint)
         container.addView(titleInput)
         container.addView(tagsHint)
-        container.addView(tagsInput)
+        container.addView(tagEditor)
 
-        fun parseEditedTags(): List<Pair<String, String>> = tagsInput.text.toString()
-            .split('\n', ',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { com.hippo.ehviewer.download.ExternalLibraryImporter.normalizeTagWithAppDb(it) }
-            .distinct()
+        fun parseEditedTags(): List<Pair<String, String>> {
+            tagEditor.commitPendingInput()
+            return tagEditor.getTags()
+        }
 
         val isLast = index == selected.lastIndex
         val builder = AlertDialog.Builder(ctx)
