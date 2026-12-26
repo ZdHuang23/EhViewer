@@ -1070,6 +1070,7 @@ class GalleryActivity :
                     ),
                 )
                 items.add(getString(R.string.translation_retranslate_page))
+                items.add(getString(R.string.translation_build_glossary))
             }
         }
         pageDialogListener(builder, items.toTypedArray(), page)
@@ -1089,6 +1090,7 @@ class GalleryActivity :
             val showOriginalLabel = getString(R.string.translation_show_original)
             val showTranslatedLabel = getString(R.string.translation_show_translated)
             val retranslateLabel = getString(R.string.translation_retranslate_page)
+            val buildGlossaryLabel = getString(R.string.translation_build_glossary)
             if (provider != null && items[which] in listOf(showOriginalLabel, showTranslatedLabel)) {
                 val showingTranslated = provider.toggleTranslation(page)
                 Toast.makeText(
@@ -1101,6 +1103,46 @@ class GalleryActivity :
             if (provider != null && items[which] == retranslateLabel) {
                 provider.retranslatePage(page)
                 Toast.makeText(this, R.string.translation_retranslating, Toast.LENGTH_SHORT).show()
+                return@setItems
+            }
+            if (provider != null && items[which] == buildGlossaryLabel) {
+                Toast.makeText(this, R.string.translation_building_glossary, Toast.LENGTH_SHORT).show()
+                lifecycleScope.launchIO {
+                    val result = provider.buildGalleryGlossary(page)
+                    withUIContext {
+                        if (isFinishing || isDestroyed) return@withUIContext
+                        val message = if (result.ok) {
+                            val header = getString(
+                                R.string.translation_glossary_summary,
+                                result.pagesScanned,
+                                result.entriesCount,
+                                result.elapsedMs,
+                            )
+                            val details = if (result.entries.isEmpty()) {
+                                getString(R.string.translation_glossary_empty)
+                            } else {
+                                result.entries.joinToString("\n") { entry ->
+                                    if (entry.info.isNotBlank()) {
+                                        "${entry.src} → ${entry.dst} (${entry.info})"
+                                    } else {
+                                        "${entry.src} → ${entry.dst}"
+                                    }
+                                }
+                            }
+                            "$header\n\n$details"
+                        } else {
+                            getString(
+                                R.string.translation_glossary_failed,
+                                result.rawError ?: "unknown error",
+                            )
+                        }
+                        AlertDialog.Builder(this@GalleryActivity)
+                            .setTitle(R.string.translation_glossary_dialog_title)
+                            .setMessage(message)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    }
+                }
                 return@setItems
             }
             val tailPages = Settings.adTailPages

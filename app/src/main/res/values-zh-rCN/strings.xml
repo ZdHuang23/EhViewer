@@ -802,4 +802,10 @@
     <string name="translation_switched_to_original">已切换为原图</string>
     <string name="translation_switched_to_translated">已切换为译图</string>
     <string name="translation_retranslating">正在重新翻译本页…</string>
+    <string name="translation_build_glossary">扫描统一本画廊译名</string>
+    <string name="translation_building_glossary">正在扫描本画廊已缓存页面并统一译名…</string>
+    <string name="translation_glossary_dialog_title">画廊统一译名</string>
+    <string name="translation_glossary_summary">已扫描 %1$d 页，统一 %2$d 条译名（耗时 %3$d ms）</string>
+    <string name="translation_glossary_empty">未发现需要统一的重复术语。</string>
+    <string name="translation_glossary_failed">译名统一失败：%1$s</string>
 </resources>

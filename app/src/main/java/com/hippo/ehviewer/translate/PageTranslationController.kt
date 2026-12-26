@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 class PageTranslationController(
     private val galleryInfo: GalleryInfo,
@@ -40,7 +41,20 @@ class PageTranslationController(
         TranslationPolicy.shouldAutoTranslate(galleryInfo)
         private set
 
-    private fun currentProfileHash(): String = TranslationDiskCache.sha256("$sourceLang|$targetLang|$outputFormat|${Settings.translationMaxSide}")
+    @Volatile
+    var glossaryVersion: String = ""
+        private set
+
+    private fun currentProfileHash(): String = TranslationDiskCache.sha256("$sourceLang|$targetLang|$outputFormat|${Settings.translationMaxSide}|$glossaryVersion")
+
+    private fun updateGlossaryVersionFromHeader(rawVersion: String?): Boolean {
+        val trimmed = rawVersion?.trim() ?: return false
+        if (trimmed.isEmpty()) return false
+        val next = if (trimmed.equals("none", ignoreCase = true)) "" else trimmed
+        if (next == glossaryVersion) return false
+        glossaryVersion = next
+        return true
+    }
 
     private fun buildCacheKey(index: Int, bytes: ByteArray): String = "${galleryInfo.gid}|$index|${TranslationDiskCache.sha256(bytes)}"
 
@@ -117,6 +131,71 @@ class PageTranslationController(
         }
     }
 
+    suspend fun buildGalleryGlossary(
+        totalPages: Int,
+        maxScanPages: Int = DEFAULT_GLOSSARY_SCAN_PAGES,
+    ): TranslationApiClient.GlossaryBuildResult {
+        val galleryId = "eh-${galleryInfo.gid}"
+        val serverUrl = Settings.translationServerUrl
+        if (serverUrl.isBlank()) {
+            return TranslationApiClient.GlossaryBuildResult(
+                ok = false,
+                galleryId = galleryId,
+                version = "",
+                pagesScanned = 0,
+                entriesCount = 0,
+                elapsedMs = 0L,
+                entries = emptyList(),
+                rawError = "Server URL is blank",
+            )
+        }
+        val limit = maxScanPages.coerceAtLeast(1)
+        val pages = withContext(Dispatchers.IO) {
+            val collected = ArrayList<Pair<String, ByteArray>>()
+            for (i in 0 until totalPages) {
+                if (collected.size >= limit) break
+                if (isAdPage(i)) continue
+                val (bytes, ext) = readOriginalBytes(i) ?: continue
+                if (TranslationPolicy.isGif(ext, bytes)) continue
+                val cleanExt = ext.trimStart('.').lowercase(Locale.ROOT).ifEmpty { "jpg" }
+                collected.add("page_$i.$cleanExt" to bytes)
+            }
+            collected
+        }
+        if (pages.isEmpty()) {
+            return TranslationApiClient.GlossaryBuildResult(
+                ok = false,
+                galleryId = galleryId,
+                version = "",
+                pagesScanned = 0,
+                entriesCount = 0,
+                elapsedMs = 0L,
+                entries = emptyList(),
+                rawError = "No local cached/downloaded pages available",
+            )
+        }
+        val result = apiClient.buildGalleryGlossary(
+            serverUrl = serverUrl,
+            token = Settings.translationServerToken,
+            galleryId = galleryId,
+            pages = pages,
+            sourceLang = sourceLang,
+            targetLang = targetLang,
+            maxPages = limit,
+            overwrite = true,
+        )
+        if (result.ok) {
+            val nextVersion = result.version
+                .trim()
+                .takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
+                .orEmpty()
+            glossaryVersion = nextVersion
+            cancelAllJobs()
+            isShowingTranslated = true
+        }
+        return result
+    }
+
     fun cancel(index: Int) {
         synchronized(jobsLock) {
             inFlightJobs.remove(index)?.cancel()
@@ -172,10 +251,16 @@ class PageTranslationController(
                             outputFormat = outputFormat,
                             maxSide = Settings.translationMaxSide,
                             bypassCache = bypassCache,
+                            galleryId = "eh-${galleryInfo.gid}",
                         )
                         when (result) {
                             is TranslationApiClient.TranslateResult.Translated -> {
-                                val file = cache.putTranslated(cacheKey, profileHash, result.bytes, outputFormat)
+                                val effectiveProfileHash = if (updateGlossaryVersionFromHeader(result.glossaryVersion)) {
+                                    currentProfileHash()
+                                } else {
+                                    profileHash
+                                }
+                                val file = cache.putTranslated(cacheKey, effectiveProfileHash, result.bytes, outputFormat)
                                 val maxBytes = Settings.translationCacheSizeMb.toLong() * 1024L * 1024L
                                 cache.evictIfNeeded(maxBytes)
                                 if (isShowingTranslated && !isAdPage(index)) {
@@ -215,6 +300,7 @@ class PageTranslationController(
         const val DEFAULT_SOURCE_LANG = "ja"
         const val DEFAULT_TARGET_LANG = "zh-CN"
         const val DEFAULT_OUTPUT_FORMAT = "webp"
+        const val DEFAULT_GLOSSARY_SCAN_PAGES = 20
 
         private fun mimeTypeForExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
             "png" -> "image/png"

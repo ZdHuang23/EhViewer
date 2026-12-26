@@ -23,6 +23,7 @@ import com.hippo.ehviewer.spider.SpiderQueen.Companion.obtainSpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.releaseSpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.OnSpiderListener
 import com.hippo.ehviewer.translate.PageTranslationController
+import com.hippo.ehviewer.translate.TranslationApiClient
 import com.hippo.ehviewer.translate.TranslationDiskCache
 import com.hippo.image.Image
 import com.hippo.image.UniFileSource
@@ -159,6 +160,24 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     fun retranslatePage(index: Int) {
         translationController.retranslatePage(index)
+    }
+
+    suspend fun buildGalleryGlossary(currentPage: Int): TranslationApiClient.GlossaryBuildResult {
+        val pageCount = if (mSpiderQueen.isReady) size else 0
+        val result = translationController.buildGalleryGlossary(pageCount)
+        if (result.ok) {
+            for (i in 0 until pageCount) {
+                removeCache(i)
+            }
+            if (pageCount > 0) {
+                val from = (currentPage - 2).coerceAtLeast(0)
+                val to = (currentPage + 2).coerceAtMost(pageCount - 1)
+                for (i in from..to) {
+                    notifyDataChanged(i)
+                }
+            }
+        }
+        return result
     }
 
     val adRecord get() = mSpiderQueen.adRecord

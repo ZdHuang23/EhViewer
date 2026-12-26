@@ -42,8 +42,20 @@ class TranslationApiClientTest {
     @Volatile
     private var nextTranslateBytes: ByteArray = byteArrayOf(0x52, 0x49, 0x46, 0x46)
 
+    @Volatile
+    private var nextGlossaryVersionHeader: String? = null
+
+    @Volatile
+    private var nextGlossaryStatus: Int = 200
+
+    @Volatile
+    private var nextGlossaryResponseBody: String =
+        """{"gallery_id":"eh-123456","version":"a1b2c3d4","pages_scanned":20,"entries_count":5,"elapsed_ms":14200,"entries":[{"src":"わたりん","dst":"渡伦","info":"男主昵称"}]}"""
+
     @Before
     fun setUp() {
+        nextGlossaryVersionHeader = null
+        nextGlossaryStatus = 200
         serverSocket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
         running = true
@@ -109,17 +121,21 @@ class TranslationApiClientTest {
             "/v1/translate/page" -> {
                 lastRequestBody = requestBytes.toString(Charsets.UTF_8)
                 when (nextTranslateStatus) {
-                    200 -> writeResponse(
-                        output = output,
-                        status = 200,
-                        headers = mapOf(
+                    200 -> {
+                        val responseHeaders = linkedMapOf(
                             "Content-Type" to "image/webp",
                             "X-Cache" to "MISS",
                             "X-Elapsed-Ms" to "345",
                             "X-Text-Regions" to "6",
-                        ),
-                        body = nextTranslateBytes,
-                    )
+                        )
+                        nextGlossaryVersionHeader?.let { responseHeaders["X-Glossary-Version"] = it }
+                        writeResponse(
+                            output = output,
+                            status = 200,
+                            headers = responseHeaders,
+                            body = nextTranslateBytes,
+                        )
+                    }
                     204 -> writeResponse(
                         output = output,
                         status = 204,
@@ -133,6 +149,20 @@ class TranslationApiClientTest {
                         body = "error-$nextTranslateStatus".toByteArray(Charsets.UTF_8),
                     )
                 }
+            }
+            "/v1/glossary/build" -> {
+                lastRequestBody = requestBytes.toString(Charsets.UTF_8)
+                val body = if (nextGlossaryStatus == 200) {
+                    nextGlossaryResponseBody
+                } else {
+                    """{"detail":"unauthorized"}"""
+                }
+                writeResponse(
+                    output = output,
+                    status = nextGlossaryStatus,
+                    headers = mapOf("Content-Type" to "application/json"),
+                    body = body.toByteArray(Charsets.UTF_8),
+                )
             }
             else -> writeResponse(
                 output = output,
@@ -334,5 +364,113 @@ class TranslationApiClientTest {
             contentType = "image/jpeg",
         )
         assertTrue(blank is TranslationApiClient.TranslateResult.Error)
+    }
+
+    @Test
+    fun translatePageSendsGalleryIdAndParsesGlossaryVersionHeader() = runBlocking {
+        nextTranslateStatus = 200
+        nextGlossaryVersionHeader = "a1b2c3d4"
+        nextTranslateBytes = byteArrayOf(1, 2, 3, 4)
+
+        val result = client.translatePage(
+            serverUrl = baseUrl,
+            token = "tok-g",
+            imageBytes = byteArrayOf(9, 8, 7),
+            filename = "page_1.jpg",
+            contentType = "image/jpeg",
+            galleryId = "eh-123456",
+        )
+
+        assertTrue(result is TranslationApiClient.TranslateResult.Translated)
+        val translated = result as TranslationApiClient.TranslateResult.Translated
+        assertEquals("a1b2c3d4", translated.glossaryVersion)
+        assertTrue(lastRequestBody.contains("name=\"gallery_id\""))
+        assertTrue(lastRequestBody.contains("eh-123456"))
+    }
+
+    @Test
+    fun buildGalleryGlossaryUploadsMultipleImagesAndParsesEntries() = runBlocking {
+        nextGlossaryStatus = 200
+        nextGlossaryResponseBody =
+            """{"gallery_id":"eh-123456","version":"a1b2c3d4","pages_scanned":20,"entries_count":5,"elapsed_ms":14200,"entries":[{"src":"わたりん","dst":"渡伦","info":"男主昵称"}]}"""
+
+        val result = client.buildGalleryGlossary(
+            serverUrl = "$baseUrl/",
+            token = "tok-glossary",
+            galleryId = "eh-123456",
+            pages = listOf(
+                "page_0.jpg" to "img-zero".toByteArray(Charsets.UTF_8),
+                "page_1.png" to "img-one".toByteArray(Charsets.UTF_8),
+            ),
+            sourceLang = "ja",
+            targetLang = "zh-CN",
+            maxPages = 25,
+            overwrite = true,
+        )
+
+        assertTrue(result.ok)
+        assertEquals("Bearer tok-glossary", lastAuthHeader)
+        assertEquals("eh-123456", result.galleryId)
+        assertEquals("a1b2c3d4", result.version)
+        assertEquals(20, result.pagesScanned)
+        assertEquals(5, result.entriesCount)
+        assertEquals(14200L, result.elapsedMs)
+        assertEquals(1, result.entries.size)
+        assertEquals("わたりん", result.entries[0].src)
+        assertEquals("渡伦", result.entries[0].dst)
+        assertEquals("男主昵称", result.entries[0].info)
+        assertNull(result.rawError)
+
+        assertTrue(lastRequestBody.contains("name=\"gallery_id\""))
+        assertTrue(lastRequestBody.contains("eh-123456"))
+        assertTrue(lastRequestBody.contains("name=\"images\"; filename=\"page_0.jpg\""))
+        assertTrue(lastRequestBody.contains("Content-Type: image/jpeg"))
+        assertTrue(lastRequestBody.contains("img-zero"))
+        assertTrue(lastRequestBody.contains("name=\"images\"; filename=\"page_1.png\""))
+        assertTrue(lastRequestBody.contains("Content-Type: image/png"))
+        assertTrue(lastRequestBody.contains("img-one"))
+        assertTrue(lastRequestBody.contains("name=\"source_lang\""))
+        assertTrue(lastRequestBody.contains("name=\"target_lang\""))
+        assertTrue(lastRequestBody.contains("name=\"max_pages\""))
+        assertTrue(lastRequestBody.contains("25"))
+        assertTrue(lastRequestBody.contains("name=\"overwrite\""))
+        assertTrue(lastRequestBody.contains("true"))
+    }
+
+    @Test
+    fun buildGalleryGlossaryHandles401AndEmptyPages() = runBlocking {
+        nextGlossaryStatus = 401
+        val unauthorized = client.buildGalleryGlossary(
+            serverUrl = baseUrl,
+            token = "bad",
+            galleryId = "eh-123456",
+            pages = listOf("page_0.webp" to byteArrayOf(1, 2, 3)),
+        )
+        assertFalse(unauthorized.ok)
+        assertTrue(unauthorized.rawError!!.contains("401"))
+
+        val emptyPages = client.buildGalleryGlossary(
+            serverUrl = baseUrl,
+            galleryId = "eh-123456",
+            pages = emptyList(),
+        )
+        assertFalse(emptyPages.ok)
+        assertTrue(emptyPages.rawError!!.contains("No pages", ignoreCase = true))
+
+        val blankUrl = client.buildGalleryGlossary(
+            serverUrl = "   ",
+            galleryId = "eh-123456",
+            pages = listOf("page_0.jpg" to byteArrayOf(1)),
+        )
+        assertFalse(blankUrl.ok)
+        assertTrue(blankUrl.rawError!!.contains("blank", ignoreCase = true))
+
+        val blankId = client.buildGalleryGlossary(
+            serverUrl = baseUrl,
+            galleryId = "   ",
+            pages = listOf("page_0.jpg" to byteArrayOf(1)),
+        )
+        assertFalse(blankId.ok)
+        assertTrue(blankId.rawError!!.contains("blank", ignoreCase = true))
     }
 }

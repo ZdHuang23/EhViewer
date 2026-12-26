@@ -870,4 +870,10 @@
     <string name="translation_switched_to_original">Showing original images</string>
     <string name="translation_switched_to_translated">Showing translated images</string>
     <string name="translation_retranslating">Retranslating current page…</string>
+    <string name="translation_build_glossary">Unify gallery glossary</string>
+    <string name="translation_building_glossary">Scanning cached pages and unifying glossary…</string>
+    <string name="translation_glossary_dialog_title">Gallery Glossary</string>
+    <string name="translation_glossary_summary">Scanned %1$d pages, unified %2$d terms (%3$d ms)</string>
+    <string name="translation_glossary_empty">No recurring terms needed unification.</string>
+    <string name="translation_glossary_failed">Glossary unification failed: %1$s</string>
 </resources>
