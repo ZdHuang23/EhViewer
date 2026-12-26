@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.engines.mit_engine import patch_sakura_translator
+from app.engines.mit_engine import patch_mask_refinement, patch_sakura_translator
 from app.engines.postprocess import postprocess_manga_translation
 
 
@@ -109,7 +109,7 @@ def test_sakura_v2_user_only_prompt_and_think_strip() -> None:
     import asyncio
     from types import SimpleNamespace
 
-    from app.engines.mit_engine import patch_sakura_translator
+    from app.engines.mit_engine import patch_mask_refinement, patch_sakura_translator
 
     captured: list[list[dict[str, str]]] = []
 
@@ -164,4 +164,31 @@ def test_sakura_v2_user_only_prompt_and_think_strip() -> None:
     assert len(captured[1]) == 1
     assert captured[1][0]["role"] == "user"
     assert captured[1][0]["content"] == "将下面的日文文本翻译成中文：こんばんは"
+
+
+def test_patch_mask_refinement_fills_textline_polygons_idempotent() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    async def _orig_dispatch(text_regions, raw_image, raw_mask, *args, **kwargs):
+        return np.zeros((64, 64), dtype=np.uint8)
+
+    fake_mod = SimpleNamespace(dispatch=_orig_dispatch)
+    patch_mask_refinement(fake_mod)
+    first_patched = fake_mod.dispatch
+    patch_mask_refinement(fake_mod)
+    assert fake_mod.dispatch is first_patched
+
+    fake_region = SimpleNamespace(
+        lines=[np.array([[10, 10], [30, 10], [30, 20], [10, 20]], dtype=np.float32)]
+    )
+    mask = asyncio.run(fake_mod.dispatch([fake_region], None, None))
+    assert mask.shape == (64, 64)
+    # Interior of the textline polygon must be solidly masked (255) for LaMa erasure.
+    assert int(mask[15, 20]) == 255
+    assert int(mask[12, 12]) == 255
+    # Pixels far outside the textline must remain untouched (0).
+    assert int(mask[55, 55]) == 0
 

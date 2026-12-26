@@ -207,6 +207,55 @@ def patch_sakura_dict(mit_sakura: Any) -> None:
     sakura_dict_cls._eh_dict_patched = True
 
 
+def patch_mask_refinement(mask_refinement_module: Any) -> None:
+    """Idempotently patch mask_refinement.dispatch to solidly fill textline polygons.
+
+    MIT's DenseCRF2D(srgb=7) + complete_mask fragments low-contrast/greyscale text strokes
+    so LaMa leaves ghost residues behind rendered Chinese text. Unioning the detected
+    textline polygons into the final mask ensures clean erasure of greyscale strokes.
+    """
+    if getattr(mask_refinement_module, "_eh_mask_patched", False):
+        return
+    orig_dispatch = getattr(mask_refinement_module, "dispatch", None)
+    if orig_dispatch is None:
+        return
+
+    async def _wrapped_dispatch(
+        text_regions: Any,
+        raw_image: Any,
+        raw_mask: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        final_mask = await orig_dispatch(text_regions, raw_image, raw_mask, *args, **kwargs)
+        if not text_regions or final_mask is None:
+            return final_mask
+        try:
+            import cv2  # type: ignore[import-not-found]
+            import numpy as np  # type: ignore[import-not-found]
+
+            poly_mask = np.zeros(final_mask.shape[:2], dtype=np.uint8)
+            h, w = poly_mask.shape[:2]
+            for region in text_regions:
+                for line in getattr(region, "lines", None) or ():
+                    pts = np.asarray(line, dtype=np.int32).reshape((-1, 2))
+                    if pts.shape[0] < 3:
+                        continue
+                    pts[:, 0] = np.clip(pts[:, 0], 0, max(0, w - 1))
+                    pts[:, 1] = np.clip(pts[:, 1], 0, max(0, h - 1))
+                    cv2.fillPoly(poly_mask, [pts], 255)
+            if np.any(poly_mask):
+                kernel = np.ones((3, 3), dtype=np.uint8)
+                poly_mask = cv2.dilate(poly_mask, kernel, iterations=1)
+                final_mask = cv2.bitwise_or(final_mask, poly_mask)
+        except Exception as exc:
+            logger.debug("Solid textline mask union skipped: %s", exc)
+        return final_mask
+
+    mask_refinement_module.dispatch = _wrapped_dispatch
+    mask_refinement_module._eh_mask_patched = True
+
+
 def patch_sakura_translator(
     mit_sakura: Any,
     preserve_small_kana: bool = True,
@@ -449,6 +498,12 @@ class MangaImageTranslatorEngine(TranslationEngine):
                 ) from exc
 
             self._patch_loaded_translator_keys()
+            try:
+                import manga_translator.mask_refinement as mit_mask_refinement  # type: ignore[import-not-found]
+
+                patch_mask_refinement(mit_mask_refinement)
+            except Exception as exc:
+                logger.debug("Could not patch manga_translator.mask_refinement: %s", exc)
 
             if self._translator is None:
                 params: dict[str, Any] = {

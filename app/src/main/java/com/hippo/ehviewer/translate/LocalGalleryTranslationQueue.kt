@@ -5,13 +5,16 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ads.AdPages
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.spider.SpiderDen
+import com.hippo.unifile.UniFile
 import com.hippo.unifile.openInputStream
+import com.hippo.yorozuya.SimpleHandler
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +27,8 @@ import kotlinx.coroutines.sync.withLock
 object LocalGalleryTranslationQueue {
     private const val TAG = "LocalTransQueue"
     private const val CHANNEL_ID = "eh_translate_results"
-    private const val MAX_GLOSSARY_SCAN_PAGES = 300
+    private const val MAX_GLOSSARY_SCAN_PAGES = 25
+    private const val MAX_GLOSSARY_PAYLOAD_BYTES = 20L * 1024L * 1024L
     private val SUPPORTED_EXTS = setOf("jpg", "jpeg", "png", "webp")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -60,10 +64,10 @@ object LocalGalleryTranslationQueue {
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
+                    } catch (t: Throwable) {
                         failGalleries++
-                        lastError = e.message ?: e.javaClass.simpleName
-                        Log.w(TAG, "Gallery ${info.gid} translation failed", e)
+                        lastError = t.message ?: t.javaClass.simpleName
+                        Log.w(TAG, "Gallery ${info.gid} translation failed", t)
                     }
                 }
 
@@ -120,13 +124,18 @@ object LocalGalleryTranslationQueue {
         val token = Settings.translationServerToken
         val galleryId = "eh-${info.gid}"
 
-        // Step 1: Global glossary unification (A -> B -> A)
+        // Step 1: Sample up to 25 pages (max 20 MB) for glossary unification (A -> B -> A)
+        val sampledForGlossary = sampleEvenly(pageFiles, MAX_GLOSSARY_SCAN_PAGES)
         val glossaryPages = ArrayList<Pair<String, ByteArray>>()
-        for ((idx, file, ext) in pageFiles) {
-            if (glossaryPages.size >= MAX_GLOSSARY_SCAN_PAGES) break
+        var glossaryPayloadBytes = 0L
+        for ((idx, file, ext) in sampledForGlossary) {
             val bytes = runCatching { file.openInputStream().use { it.readBytes() } }.getOrNull() ?: continue
             if (TranslationPolicy.isGif(ext, bytes)) continue
+            if (glossaryPages.isNotEmpty() && glossaryPayloadBytes + bytes.size > MAX_GLOSSARY_PAYLOAD_BYTES) {
+                break
+            }
             glossaryPages.add("page_$idx.$ext" to bytes)
+            glossaryPayloadBytes += bytes.size
         }
 
         var glossaryVersion = ""
@@ -150,15 +159,17 @@ object LocalGalleryTranslationQueue {
                         .takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
                         .orEmpty()
                     glossaryEntriesCount = glossaryRes.entriesCount
+                } else {
+                    Log.w(TAG, "Glossary build failed for $galleryId: ${glossaryRes.rawError}")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Glossary build failed for $galleryId (continuing)", e)
+                Log.w(TAG, "Glossary build error for $galleryId (continuing)", e)
             }
         }
 
-        // Step 2: Translate each page sequentially into .translated/
+        // Step 2: Translate each page sequentially, bypassing stale server cache, into .translated/
         var translatedCount = 0
         var errorCount = 0
         val notextPages = mutableSetOf<Int>()
@@ -181,7 +192,7 @@ object LocalGalleryTranslationQueue {
                 targetLang = "zh-CN",
                 outputFormat = "webp",
                 maxSide = Settings.translationMaxSide,
-                bypassCache = false,
+                bypassCache = true,
                 galleryId = galleryId,
             )
             when (result) {
@@ -222,12 +233,21 @@ object LocalGalleryTranslationQueue {
         )
     }
 
+    private fun <T> sampleEvenly(items: List<T>, maxCount: Int): List<T> {
+        if (items.size <= maxCount) return items
+        val step = (items.size - 1).toDouble() / (maxCount - 1).coerceAtLeast(1)
+        return (0 until maxCount).map { i ->
+            items[(i * step).toInt().coerceIn(0, items.lastIndex)]
+        }.distinct()
+    }
+
     private fun collectLocalPageFiles(
-        galleryDir: com.hippo.unifile.UniFile,
+        galleryDir: UniFile,
         gid: Long,
-    ): List<Triple<Int, com.hippo.unifile.UniFile, String>> {
-        val result = ArrayList<Triple<Int, com.hippo.unifile.UniFile, String>>()
-        val files = galleryDir.listFiles() ?: return result
+    ): List<Triple<Int, UniFile, String>> {
+        val numeric = ArrayList<Triple<Int, UniFile, String>>()
+        val fallback = ArrayList<Pair<UniFile, String>>()
+        val files = galleryDir.listFiles() ?: return numeric
         for (file in files) {
             if (!file.isFile) continue
             val name = file.name ?: continue
@@ -236,13 +256,20 @@ object LocalGalleryTranslationQueue {
             val stem = name.substring(0, dot)
             val ext = name.substring(dot + 1).lowercase(Locale.ROOT)
             if (ext !in SUPPORTED_EXTS) continue
+            fallback.add(file to ext)
             val pageNum = stem.toIntOrNull() ?: continue
             val index = pageNum - 1
             if (index < 0 || AdPages.isAd(gid, index)) continue
-            result.add(Triple(index, file, ext))
+            numeric.add(Triple(index, file, ext))
         }
-        result.sortBy { it.first }
-        return result
+        if (numeric.isNotEmpty()) {
+            numeric.sortBy { it.first }
+            return numeric
+        }
+        fallback.sortBy { it.first.name?.lowercase(Locale.ROOT).orEmpty() }
+        return fallback.mapIndexedNotNull { idx, (file, ext) ->
+            if (AdPages.isAd(gid, idx)) null else Triple(idx, file, ext)
+        }
     }
 
     private fun postResultNotification(
@@ -255,6 +282,44 @@ object LocalGalleryTranslationQueue {
         lastError: String?,
         singleTitle: String?,
     ) {
+        val title = if (failGalleries == 0) {
+            context.getString(R.string.translation_notif_success_title)
+        } else if (okGalleries == 0) {
+            context.getString(R.string.translation_notif_failed_title)
+        } else {
+            context.getString(R.string.translation_notif_partial_title)
+        }
+        val text = if (requestedCount == 1 && singleTitle != null) {
+            if (okGalleries == 1) {
+                context.getString(
+                    R.string.translation_notif_single_ok,
+                    singleTitle,
+                    totalTranslatedPages,
+                    totalGlossaryTerms,
+                )
+            } else {
+                context.getString(
+                    R.string.translation_notif_single_fail,
+                    singleTitle,
+                    lastError ?: "unknown",
+                )
+            }
+        } else {
+            context.getString(
+                R.string.translation_notif_batch,
+                okGalleries,
+                failGalleries,
+                totalTranslatedPages,
+            )
+        }
+
+        // Always show a visible Toast even if notification permission is disabled.
+        SimpleHandler.getInstance().post {
+            runCatching {
+                Toast.makeText(context, "$title：$text", Toast.LENGTH_LONG).show()
+            }
+        }
+
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -264,36 +329,6 @@ object LocalGalleryTranslationQueue {
                     NotificationManager.IMPORTANCE_DEFAULT,
                 )
                 nm.createNotificationChannel(channel)
-            }
-            val title = if (failGalleries == 0) {
-                context.getString(R.string.translation_notif_success_title)
-            } else if (okGalleries == 0) {
-                context.getString(R.string.translation_notif_failed_title)
-            } else {
-                context.getString(R.string.translation_notif_partial_title)
-            }
-            val text = if (requestedCount == 1 && singleTitle != null) {
-                if (okGalleries == 1) {
-                    context.getString(
-                        R.string.translation_notif_single_ok,
-                        singleTitle,
-                        totalTranslatedPages,
-                        totalGlossaryTerms,
-                    )
-                } else {
-                    context.getString(
-                        R.string.translation_notif_single_fail,
-                        singleTitle,
-                        lastError ?: "unknown",
-                    )
-                }
-            } else {
-                context.getString(
-                    R.string.translation_notif_batch,
-                    okGalleries,
-                    failGalleries,
-                    totalTranslatedPages,
-                )
             }
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.v_translate_x24)

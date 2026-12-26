@@ -171,7 +171,7 @@ class PageTranslationController(
                 targetLang = targetLang,
                 outputFormat = outputFormat,
                 maxSide = Settings.translationMaxSide,
-                bypassCache = false,
+                bypassCache = true,
                 galleryId = galleryId,
             )
             when (result) {
