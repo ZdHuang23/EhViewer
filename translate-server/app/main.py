@@ -1,0 +1,508 @@
+"""FastAPI entrypoint for the EhViewer GPU translation gateway server."""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import time
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi.responses import Response
+
+from app.cache import TranslationCache, compute_cache_key, compute_profile_hash
+from app.config import Settings
+from app.engines.base import (
+    EngineUnavailableError,
+    TranslationEngine,
+    normalize_output_format,
+)
+from app.engines.mit_engine import MangaImageTranslatorEngine
+from app.engines.mock_engine import MockTranslationEngine
+from app.glossary_extractor import GlossaryExtractor, LlamaCppGlossaryExtractor
+from app.glossary_store import (
+    GalleryGlossary,
+    GlossaryEntry,
+    GlossaryStore,
+    GlossaryUpdateRequest,
+    format_sakura_dict,
+)
+from app.scheduler import GpuScheduler, QueueFullError
+
+logger = logging.getLogger(__name__)
+
+
+def _build_engine(settings: Settings) -> TranslationEngine:
+    if settings.engine == "mock":
+        return MockTranslationEngine(latency_ms=settings.mock_latency_ms)
+    if settings.engine == "mit":
+        return MangaImageTranslatorEngine(
+            mit_config=settings.mit_config,
+            llm_base_url=settings.llm_base_url,
+            llm_model=settings.llm_model,
+            sakura_version=settings.sakura_version,
+            sakura_dict=settings.sakura_dict,
+            inpaint_size=settings.inpaint_size,
+            font_path=settings.font_path,
+            preserve_small_kana=settings.preserve_small_kana,
+            postprocess_text=settings.postprocess_text,
+        )
+    raise ValueError(f"Unsupported engine: {settings.engine}")
+
+
+def _parse_bool(raw: str) -> bool:
+    return raw.strip().lower() in {"true", "1", "yes", "on"}
+
+
+def _build_glossary_extractor(settings: Settings) -> GlossaryExtractor:
+    return LlamaCppGlossaryExtractor(
+        model_path=settings.glossary_model_path,
+        port=settings.glossary_llm_port,
+        reasoning_budget=settings.glossary_reasoning_budget,
+        llm_base_url=settings.llm_base_url,
+        llm_model=settings.llm_model,
+        aba_enabled=settings.glossary_aba_enabled,
+        draft_pages_per_chunk=settings.glossary_draft_pages_per_chunk,
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    engine: TranslationEngine | None = None,
+    glossary_extractor: GlossaryExtractor | None = None,
+) -> FastAPI:
+    """Create and configure a FastAPI application instance."""
+    cfg = settings if settings is not None else Settings()
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        cache = TranslationCache(cfg.cache_dir, max_mb=cfg.cache_max_mb)
+        glossary_store = GlossaryStore(cfg.glossary_dir)
+        active_engine = engine if engine is not None else _build_engine(cfg)
+        active_extractor = (
+            glossary_extractor
+            if glossary_extractor is not None
+            else _build_glossary_extractor(cfg)
+        )
+        scheduler = GpuScheduler(
+            engine=active_engine,
+            max_queue=cfg.max_queue,
+            idle_unload_sec=cfg.idle_unload_sec,
+        )
+        app_instance.state.settings = cfg
+        app_instance.state.cache = cache
+        app_instance.state.glossary_store = glossary_store
+        app_instance.state.glossary_extractor = active_extractor
+        app_instance.state.engine = active_engine
+        app_instance.state.scheduler = scheduler
+        await scheduler.start()
+        try:
+            yield
+        finally:
+            await scheduler.stop()
+
+    app_instance = FastAPI(
+        title="EH Translate Server",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    def verify_auth(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> None:
+        expected = request.app.state.settings.token
+        if not expected:
+            return
+        if not authorization:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing Authorization header",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token or not hmac.compare_digest(token, expected):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Bearer token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    @app_instance.get("/v1/health", dependencies=[Depends(verify_auth)])
+    async def health(request: Request) -> dict[str, Any]:
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+        cache: TranslationCache = request.app.state.cache
+        gpu = active_engine.gpu_info()
+        return {
+            "status": "ok",
+            "engine": active_engine.name,
+            "model_loaded": bool(active_engine.is_loaded),
+            "gpu_name": str(gpu.get("gpu_name", "unavailable")),
+            "vram_used_mb": int(gpu.get("vram_used_mb", 0)),
+            "vram_total_mb": int(gpu.get("vram_total_mb", 0)),
+            "queue_depth": scheduler.queue_depth,
+            "cache_entries": cache.count(),
+        }
+
+    @app_instance.post("/v1/translate/page", dependencies=[Depends(verify_auth)])
+    async def translate_page(
+        request: Request,
+        image: UploadFile = File(...),
+        priority: int = Form(0),
+        source_lang: str = Form("ja"),
+        target_lang: str = Form("zh-CN"),
+        output_format: str = Form("webp"),
+        max_side: int = Form(2048),
+        bypass_cache: str = Form("false"),
+        gallery_id: str = Form(""),
+    ) -> Response:
+        started = time.perf_counter()
+        active_cfg: Settings = request.app.state.settings
+        cache: TranslationCache = request.app.state.cache
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+
+        try:
+            canonical_fmt, mime_type, _ = normalize_output_format(output_format)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        if max_side < 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="max_side must be >= 1",
+            )
+
+        max_bytes = active_cfg.max_image_mb * 1024 * 1024
+        image_bytes = await image.read(max_bytes + 1)
+        if len(image_bytes) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds max size of {active_cfg.max_image_mb} MB",
+            )
+        if not image_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded image is empty",
+            )
+
+        clean_gallery_id = gallery_id.strip()
+        gallery_glossary: GalleryGlossary | None = None
+        glossary_version = "none"
+        if clean_gallery_id:
+            gallery_glossary = glossary_store.get(clean_gallery_id)
+            glossary_version = gallery_glossary.version
+        glossary_text = format_sakura_dict(active_cfg.sakura_dict, gallery_glossary)
+
+        bypass = _parse_bool(bypass_cache)
+        profile_hash = compute_profile_hash(
+            engine=active_engine.name,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            output_format=canonical_fmt,
+            max_side=max_side,
+            webp_quality=active_cfg.webp_quality,
+            glossary_version=glossary_version,
+        )
+        cache_key = compute_cache_key(image_bytes, profile_hash)
+
+        if not bypass:
+            cached = cache.get(cache_key, output_format=canonical_fmt)
+            if cached is not None:
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                if cached.is_notext:
+                    return Response(
+                        status_code=status.HTTP_204_NO_CONTENT,
+                        headers={
+                            "X-Cache": "HIT",
+                            "X-Elapsed-Ms": str(elapsed_ms),
+                            "X-Text-Regions": "0",
+                            "X-Glossary-Version": glossary_version,
+                        },
+                    )
+                return Response(
+                    content=cached.image_bytes or b"",
+                    status_code=status.HTTP_200_OK,
+                    media_type=cached.content_type or mime_type,
+                    headers={
+                        "X-Cache": "HIT",
+                        "X-Elapsed-Ms": str(elapsed_ms),
+                        "X-Text-Regions": str(cached.text_regions),
+                        "X-Glossary-Version": glossary_version,
+                    },
+                )
+
+        try:
+            result = await scheduler.submit(
+                cache_key=cache_key,
+                image_bytes=image_bytes,
+                priority=priority,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                max_side=max_side,
+                output_format=canonical_fmt,
+                webp_quality=active_cfg.webp_quality,
+                glossary_text=glossary_text,
+            )
+        except QueueFullError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except EngineUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            logger.exception("Unhandled translation failure")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Backend failure: {exc}",
+            ) from exc
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        if result.text_regions == 0 or result.image_bytes is None:
+            cache.put_notext(cache_key)
+            return Response(
+                status_code=status.HTTP_204_NO_CONTENT,
+                headers={
+                    "X-Cache": "MISS",
+                    "X-Elapsed-Ms": str(elapsed_ms),
+                    "X-Text-Regions": "0",
+                    "X-Glossary-Version": glossary_version,
+                },
+            )
+
+        cache.put_image(
+            cache_key,
+            result.image_bytes,
+            output_format=canonical_fmt,
+            text_regions=result.text_regions,
+        )
+        return Response(
+            content=result.image_bytes,
+            status_code=status.HTTP_200_OK,
+            media_type=mime_type,
+            headers={
+                "X-Cache": "MISS",
+                "X-Elapsed-Ms": str(elapsed_ms),
+                "X-Text-Regions": str(result.text_regions),
+                "X-Glossary-Version": glossary_version,
+            },
+        )
+
+    @app_instance.post("/v1/glossary/build", dependencies=[Depends(verify_auth)])
+    async def build_glossary(
+        request: Request,
+        gallery_id: str = Form(...),
+        images: list[UploadFile] = File(...),
+        source_lang: str = Form("ja"),
+        target_lang: str = Form("zh-CN"),
+        max_pages: int = Form(25),
+        overwrite: str = Form("true"),
+        mode: str = Form(""),
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        active_cfg: Settings = request.app.state.settings
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        active_engine: TranslationEngine = request.app.state.engine
+        extractor: GlossaryExtractor = request.app.state.glossary_extractor
+        scheduler: GpuScheduler = request.app.state.scheduler
+
+        clean_gallery_id = gallery_id.strip()
+        if not clean_gallery_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="gallery_id must not be empty",
+            )
+        if not images or len(images) > 300:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="images must contain between 1 and 300 files",
+            )
+        if max_pages < 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="max_pages must be >= 1",
+            )
+        normalized_mode = mode.strip().lower()
+        if normalized_mode and normalized_mode not in {"aba", "ba"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="mode must be 'aba', 'ba', or empty",
+            )
+
+        do_overwrite = _parse_bool(overwrite)
+        if not do_overwrite:
+            existing = glossary_store.get(clean_gallery_id)
+            if existing.entries:
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                return {
+                    "gallery_id": existing.gallery_id,
+                    "version": existing.version,
+                    "pages_scanned": existing.pages_scanned,
+                    "entries_count": len(existing.entries),
+                    "elapsed_ms": elapsed_ms,
+                    "entries": [entry.to_dict() for entry in existing.entries],
+                }
+
+        page_limit = min(len(images), max_pages, active_cfg.glossary_max_pages)
+        max_bytes = active_cfg.max_image_mb * 1024 * 1024
+        selected_images: list[bytes] = []
+        for upload in images[:page_limit]:
+            data = await upload.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Image exceeds max size of {active_cfg.max_image_mb} MB",
+                )
+            if not data:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Uploaded image '{upload.filename or ''}' is empty",
+                )
+            selected_images.append(data)
+
+        def _run_build() -> GalleryGlossary:
+            ocr_started = time.perf_counter()
+            page_texts: list[list[str]] = []
+            for idx, img_bytes in enumerate(selected_images, start=1):
+                lines = active_engine.extract_texts(img_bytes, max_side=2048)
+                page_texts.append(lines)
+                logger.info(
+                    "GLOSSARY_OCR gallery=%s page=%d/%d regions=%d",
+                    clean_gallery_id,
+                    idx,
+                    len(selected_images),
+                    len(lines),
+                )
+            ocr_ms = int((time.perf_counter() - ocr_started) * 1000)
+            total_lines = sum(len(lines) for lines in page_texts)
+
+            gpu_before = active_engine.gpu_info()
+            total_vram = int(gpu_before.get("vram_total_mb", 0))
+            used_vram = int(gpu_before.get("vram_used_mb", 0))
+            free_vram = max(0, total_vram - used_vram) if total_vram > 0 else 0
+            logger.info(
+                "GLOSSARY_OCR_DONE gallery=%s pages=%d lines=%d ocr_ms=%d vram_used=%d vram_free=%d",
+                clean_gallery_id,
+                len(selected_images),
+                total_lines,
+                ocr_ms,
+                used_vram,
+                free_vram,
+            )
+
+            if total_vram > 0 and free_vram < active_cfg.glossary_min_free_vram_gpu_mb:
+                logger.info(
+                    "Free VRAM (%d MiB) < threshold (%d MiB); unloading vision engine before glossary LLM.",
+                    free_vram,
+                    active_cfg.glossary_min_free_vram_gpu_mb,
+                )
+                active_engine.unload()
+
+            llm_started = time.perf_counter()
+            entries = extractor.extract(
+                page_texts,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                mode=normalized_mode or None,
+            )
+            llm_ms = int((time.perf_counter() - llm_started) * 1000)
+            logger.info(
+                "GLOSSARY_LLM_DONE gallery=%s mode=%s entries=%d llm_ms=%d draft_ms=%d align_ms=%d ngl=%s",
+                clean_gallery_id,
+                getattr(extractor, "last_mode", normalized_mode or "ba"),
+                len(entries),
+                llm_ms,
+                int(getattr(extractor, "last_draft_ms", 0)),
+                int(getattr(extractor, "last_align_ms", 0)),
+                getattr(extractor, "last_ngl", None),
+            )
+            return glossary_store.save(
+                clean_gallery_id,
+                entries=entries,
+                pages_scanned=len(selected_images),
+            )
+
+        try:
+            saved = await scheduler.run_exclusive(_run_build)
+        except QueueFullError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except EngineUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            logger.exception("Unhandled glossary build failure")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Glossary build failed: {exc}",
+            ) from exc
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return {
+            "gallery_id": saved.gallery_id,
+            "version": saved.version,
+            "pages_scanned": saved.pages_scanned,
+            "entries_count": len(saved.entries),
+            "elapsed_ms": elapsed_ms,
+            "mode": str(getattr(extractor, "last_mode", normalized_mode or "ba")),
+            "draft_ms": int(getattr(extractor, "last_draft_ms", 0)),
+            "align_ms": int(getattr(extractor, "last_align_ms", 0)),
+            "ngl": getattr(extractor, "last_ngl", None),
+            "entries": [entry.to_dict() for entry in saved.entries],
+        }
+
+    @app_instance.get("/v1/glossary/{gallery_id}", dependencies=[Depends(verify_auth)])
+    async def get_glossary(request: Request, gallery_id: str) -> dict[str, Any]:
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        try:
+            record = glossary_store.get(gallery_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return record.to_dict()
+
+    @app_instance.put("/v1/glossary/{gallery_id}", dependencies=[Depends(verify_auth)])
+    async def put_glossary(
+        request: Request,
+        gallery_id: str,
+        payload: GlossaryUpdateRequest,
+    ) -> dict[str, Any]:
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        try:
+            existing = glossary_store.get(gallery_id)
+            entries = [
+                GlossaryEntry(src=item.src, dst=item.dst, info=item.info)
+                for item in payload.entries
+            ]
+            saved = glossary_store.save(
+                gallery_id,
+                entries=entries,
+                pages_scanned=existing.pages_scanned,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return saved.to_dict()
+
+    @app_instance.delete("/v1/glossary/{gallery_id}", dependencies=[Depends(verify_auth)])
+    async def delete_glossary(request: Request, gallery_id: str) -> dict[str, Any]:
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        try:
+            deleted = glossary_store.delete(gallery_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return {"deleted": deleted, "gallery_id": gallery_id.strip()}
+
+    return app_instance
+
+
+app = create_app()

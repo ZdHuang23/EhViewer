@@ -56,7 +56,11 @@ class TagSuggestionAdapter(private val context: Context) : BaseAdapter(), Filter
                         }
                     }
                     val namespace = prefix.takeIf { it.isNotEmpty() && it != "tag" }?.let(TagQuery::canonicalNamespace)
-                    GalleryTagDatabase.get(context).tags().suggest(namespace, "%${keyword.substringAfter(':')}%")
+                    val escaped = keyword.substringAfter(':')
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                    GalleryTagDatabase.get(context).tags().suggest(namespace, "%$escaped%")
                         .forEach { tag ->
                             val raw = if (tag.namespace.isEmpty()) tag.name else "${tag.namespace}:${tag.name}"
                             results.add(Suggestion(TagCompletion.replacement(raw, operator), raw, null))

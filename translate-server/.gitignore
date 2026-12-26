@@ -1,0 +1,12 @@
+models/
+bin/
+vendor/
+.venv/
+data/cache/
+data/glossaries/
+output/
+.env
+__pycache__/
+.pytest_cache/
+*.pyc
+*.log

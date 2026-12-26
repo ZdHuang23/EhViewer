@@ -235,6 +235,7 @@ class GalleryListScene :
         mUrlBuilder = when (args.getString(KEY_ACTION)) {
             ACTION_HOMEPAGE -> ListUrlBuilder()
             ACTION_SUBSCRIPTION -> ListUrlBuilder(MODE_SUBSCRIPTION)
+            ACTION_FOLLOWED_UPLOADERS -> ListUrlBuilder(ListUrlBuilder.MODE_FOLLOWED_UPLOADERS)
             ACTION_WHATS_HOT -> ListUrlBuilder(MODE_WHATS_HOT)
             ACTION_TOP_LIST -> ListUrlBuilder(MODE_TOPLIST, mKeyword = Settings.defaultTopList)
             ACTION_LIST_URL_BUILDER -> args.getParcelableCompat<ListUrlBuilder>(KEY_LIST_URL_BUILDER)
@@ -378,6 +379,7 @@ class GalleryListScene :
         val checkedItemId: Int = when (mode) {
             ListUrlBuilder.MODE_NORMAL -> if (EhUtils.NONE == category && TextUtils.isEmpty(keyword)) R.id.nav_homepage else 0
             MODE_SUBSCRIPTION -> R.id.nav_subscription
+            ListUrlBuilder.MODE_FOLLOWED_UPLOADERS -> R.id.nav_followed_uploaders
             MODE_WHATS_HOT -> R.id.nav_whats_hot
             MODE_TOPLIST -> R.id.nav_toplist
             ListUrlBuilder.MODE_TAG, ListUrlBuilder.MODE_UPLOADER, ListUrlBuilder.MODE_IMAGE_SEARCH -> 0
@@ -1642,6 +1644,7 @@ class GalleryListScene :
         const val KEY_ACTION = "action"
         const val ACTION_HOMEPAGE = "action_homepage"
         const val ACTION_SUBSCRIPTION = "action_subscription"
+        const val ACTION_FOLLOWED_UPLOADERS = "action_followed_uploaders"
         const val ACTION_WHATS_HOT = "action_whats_hot"
         const val ACTION_TOP_LIST = "action_top_list"
         const val ACTION_LIST_URL_BUILDER = "action_list_url_builder"
@@ -1682,6 +1685,8 @@ class GalleryListScene :
                 resources.getString(R.string.subscription)
             } else if (MODE_WHATS_HOT == urlBuilder.mode) {
                 resources.getString(R.string.whats_hot)
+            } else if (ListUrlBuilder.MODE_FOLLOWED_UPLOADERS == urlBuilder.mode) {
+                resources.getString(R.string.followed_uploaders_timeline)
             } else if (MODE_TOPLIST == urlBuilder.mode) {
                 when (urlBuilder.keyword) {
                     "11" -> resources.getString(R.string.toplist_alltime)

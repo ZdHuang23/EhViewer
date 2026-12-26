@@ -16,19 +16,40 @@
 package com.hippo.ehviewer.gallery
 
 import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.obtainSpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.releaseSpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.OnSpiderListener
+import com.hippo.ehviewer.translate.BatchTranslationProgress
+import com.hippo.ehviewer.translate.BatchTranslationResult
+import com.hippo.ehviewer.translate.PageTranslationController
 import com.hippo.image.Image
+import com.hippo.image.UniFileSource
 import com.hippo.unifile.UniFile
 import com.hippo.yorozuya.SimpleHandler
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     GalleryProvider2(),
     OnSpiderListener {
     private lateinit var mSpiderQueen: SpiderQueen
+    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val translationController by lazy {
+        PageTranslationController(
+            galleryInfo = mGalleryInfo,
+            galleryDirProvider = { SpiderDen.getGalleryDownloadDir(mGalleryInfo.gid) },
+            isAdPage = { isAd(it) },
+            readOriginalBytes = { mSpiderQueen.readImageBytes(it) },
+        )
+    }
+
     override fun start() {
         mSpiderQueen = obtainSpiderQueen(mGalleryInfo, SpiderQueen.MODE_READ)
         mSpiderQueen.addOnSpiderListener(this)
@@ -36,6 +57,7 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     override fun stop() {
         super.stop()
+        providerScope.cancel()
         mSpiderQueen.removeOnSpiderListener(this)
         // Activity recreate may called, so wait 3000s
         SimpleHandler.getInstance().postDelayed(ReleaseTask(mSpiderQueen), 3000)
@@ -105,6 +127,74 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         mSpiderQueen.cancelRequest(index)
     }
 
+    val canTranslate: Boolean
+        get() = translationController.isConfigured
+    val hasLocalDownloadDir: Boolean
+        get() = translationController.hasLocalGallery
+    val hasTranslatedPages: Boolean
+        get() = translationController.hasTranslatedPages
+    val isShowingTranslated: Boolean
+        get() = translationController.isShowingTranslated
+
+    private fun refreshVisiblePages(currentPage: Int) {
+        val pageCount = if (mSpiderQueen.isReady) size else 0
+        for (i in 0 until pageCount) {
+            removeCache(i)
+        }
+        if (pageCount > 0) {
+            val from = (currentPage - 2).coerceAtLeast(0)
+            val to = (currentPage + 2).coerceAtMost(pageCount - 1)
+            for (i in from..to) {
+                notifyDataChanged(i)
+            }
+        }
+    }
+
+    fun toggleTranslation(currentPage: Int): Boolean {
+        val showing = translationController.toggleShowTranslated()
+        refreshVisiblePages(currentPage)
+        return showing
+    }
+
+    suspend fun translateLocalGallery(
+        currentPage: Int,
+        onProgress: (BatchTranslationProgress) -> Unit,
+    ): BatchTranslationResult {
+        val pageCount = if (mSpiderQueen.isReady) size else 0
+        val result = translationController.translateLocalGallery(pageCount, onProgress)
+        if (result.translatedCount > 0) {
+            refreshVisiblePages(currentPage)
+        }
+        return result
+    }
+
+    suspend fun retranslatePage(index: Int): Boolean {
+        val ok = translationController.retranslatePage(index)
+        if (ok) {
+            removeCache(index)
+            notifyDataChanged(index)
+        }
+        return ok
+    }
+
+    fun clearTranslatedPages(currentPage: Int): Boolean {
+        val cleared = translationController.clearTranslatedPages()
+        refreshVisiblePages(currentPage)
+        return cleared
+    }
+
+    val adRecord get() = mSpiderQueen.adRecord
+    val canScanAds get() = mSpiderQueen.canScanAds
+    fun isAd(index: Int) = mSpiderQueen.isAd(index)
+    suspend fun markAd(index: Int) = mSpiderQueen.markAd(index)
+    suspend fun markAdComplete() = mSpiderQueen.markAdComplete()
+    suspend fun scanAds(recheck: Boolean) = mSpiderQueen.scanAds(recheck)
+
+    override fun onAdPageChanged(index: Int) {
+        removeCache(index)
+        notifyDataChanged(index)
+    }
+
     override fun onGetPages(pages: Int) {}
 
     override fun onGet509(index: Int) {}
@@ -134,7 +224,38 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     override fun onFinish(finished: Int, downloaded: Int, total: Int) {}
     override fun onGetImageSuccess(index: Int, image: Image?) {
-        notifyPageSucceed(index, image!!)
+        val original = image ?: return
+        if (!translationController.isShowingTranslated) {
+            notifyPageSucceed(index, original)
+            return
+        }
+        val translatedFile = translationController.getTranslatedFile(index)
+        if (translatedFile == null) {
+            notifyPageSucceed(index, original)
+            return
+        }
+        providerScope.launch {
+            var originalOwned = true
+            try {
+                val translated = decodeTranslatedFile(translatedFile)
+                if (isActive && translationController.isShowingTranslated && translated != null) {
+                    original.recycle()
+                    originalOwned = false
+                    removeCache(index)
+                    notifyPageSucceed(index, translated)
+                } else {
+                    translated?.recycle()
+                    if (isActive) {
+                        originalOwned = false
+                        notifyPageSucceed(index, original)
+                    }
+                }
+            } finally {
+                if (originalOwned) {
+                    original.recycle()
+                }
+            }
+        }
     }
 
     override fun onGetImageFailure(index: Int, error: String?) {
@@ -143,6 +264,14 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     override fun preloadPages(pages: List<Int>, pair: Pair<Int, Int>) {
         mSpiderQueen.preloadPages(pages, pair)
+    }
+
+    private suspend fun decodeTranslatedFile(uniFile: UniFile): Image? {
+        val source = object : UniFileSource {
+            override val source = uniFile
+            override fun close() {}
+        }
+        return Image.decode(source)
     }
 
     private class ReleaseTask(private var mSpiderQueen: SpiderQueen?) : Runnable {

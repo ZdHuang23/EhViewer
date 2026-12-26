@@ -295,12 +295,23 @@ class GalleryActivity :
     private fun onInit() {
         handleIntent(intent)
         buildProvider()
+        recordGalleryOpen()
+    }
+
+    private fun recordGalleryOpen() {
+        val gid = mGalleryInfo?.gid ?: return
+        if (ACTION_EH == mAction && gid > 0) {
+            lifecycleScope.launchIO {
+                com.hippo.ehviewer.tags.AuthorIndex.recordOpen(applicationContext, gid)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
         buildProvider(true)
+        recordGalleryOpen()
         mGalleryProvider?.let {
             lifecycleScope.launchIO {
                 it.start()
@@ -1033,6 +1044,40 @@ class GalleryActivity :
         if (ACTION_EH == mAction && !Settings.getDownloadOriginImage(false)) {
             items.add(getString(R.string.page_menu_download_original))
         }
+        (mGalleryProvider as? EhGalleryProvider)?.takeIf { it.isReady }?.let { provider ->
+            val tailPages = Settings.adTailPages
+            val record = provider.adRecord
+            val tail = com.hippo.ehviewer.ads.AdRecord.tail(record.pages, tailPages).toSet()
+            val scanGalleryLabel = getString(R.string.ad_scan_gallery, tailPages)
+            builder.setTitle(
+                resources.getString(R.string.page_menu_title, page + 1) + "\n" +
+                    getString(R.string.ad_gallery_status, record.ads.size, (record.checked + record.restored).intersect(tail).size, tail.size) +
+                    if (record.manualComplete) "\n" + getString(R.string.ad_manually_complete) else "",
+            )
+            items.add(getString(R.string.ad_mark_page))
+            items.add(getString(R.string.ad_mark_complete))
+            if (provider.canScanAds) {
+                items.add(scanGalleryLabel)
+            }
+            if (provider.hasTranslatedPages) {
+                items.add(
+                    getString(
+                        if (provider.isShowingTranslated) {
+                            R.string.translation_show_original
+                        } else {
+                            R.string.translation_show_translated
+                        },
+                    ),
+                )
+                if (provider.canTranslate) {
+                    items.add(getString(R.string.translation_retranslate_page))
+                    items.add(getString(R.string.translation_retranslate_gallery))
+                }
+                items.add(getString(R.string.translation_clear_gallery))
+            } else if (provider.hasLocalDownloadDir && provider.canTranslate) {
+                items.add(getString(R.string.translation_translate_gallery))
+            }
+        }
         pageDialogListener(builder, items.toTypedArray(), page)
         builder.show()
     }
@@ -1046,10 +1091,140 @@ class GalleryActivity :
             if (mGalleryProvider == null) {
                 return@setItems
             }
+            val provider = mGalleryProvider as? EhGalleryProvider
+            val showOriginalLabel = getString(R.string.translation_show_original)
+            val showTranslatedLabel = getString(R.string.translation_show_translated)
+            val retranslateLabel = getString(R.string.translation_retranslate_page)
+            val translateGalleryLabel = getString(R.string.translation_translate_gallery)
+            val retranslateGalleryLabel = getString(R.string.translation_retranslate_gallery)
+            val clearGalleryLabel = getString(R.string.translation_clear_gallery)
+            if (provider != null && items[which] in listOf(showOriginalLabel, showTranslatedLabel)) {
+                val showingTranslated = provider.toggleTranslation(page)
+                Toast.makeText(
+                    this,
+                    if (showingTranslated) R.string.translation_switched_to_translated else R.string.translation_switched_to_original,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setItems
+            }
+            if (provider != null && items[which] == retranslateLabel) {
+                Toast.makeText(this, R.string.translation_retranslating, Toast.LENGTH_SHORT).show()
+                lifecycleScope.launchIO {
+                    val ok = provider.retranslatePage(page)
+                    withUIContext {
+                        if (isFinishing || isDestroyed) return@withUIContext
+                        Toast.makeText(
+                            this@GalleryActivity,
+                            if (ok) R.string.translation_page_done else R.string.translation_page_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                return@setItems
+            }
+            if (provider != null && items[which] == clearGalleryLabel) {
+                AlertDialog.Builder(this)
+                    .setMessage(R.string.translation_clear_confirm)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        provider.clearTranslatedPages(page)
+                        Toast.makeText(this, R.string.translation_cleared_done, Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                return@setItems
+            }
+            if (provider != null && items[which] in listOf(translateGalleryLabel, retranslateGalleryLabel)) {
+                var batchJob: Job? = null
+                val progressDialog = AlertDialog.Builder(this)
+                    .setTitle(R.string.translation_batch_dialog_title)
+                    .setMessage(R.string.translation_batch_stage_glossary)
+                    .setNegativeButton(android.R.string.cancel) { _, _ ->
+                        batchJob?.cancel()
+                    }
+                    .setCancelable(false)
+                    .show()
+                batchJob = lifecycleScope.launchIO {
+                    val result = provider.translateLocalGallery(page) { progress ->
+                        SimpleHandler.getInstance().post {
+                            if (isFinishing || isDestroyed || !progressDialog.isShowing) return@post
+                            val msg = if (progress.stage == com.hippo.ehviewer.translate.PageTranslationController.STAGE_GLOSSARY) {
+                                getString(R.string.translation_batch_stage_glossary)
+                            } else {
+                                getString(
+                                    R.string.translation_batch_stage_translating,
+                                    progress.current,
+                                    progress.total,
+                                )
+                            }
+                            progressDialog.setMessage(msg)
+                        }
+                    }
+                    withUIContext {
+                        if (isFinishing || isDestroyed) return@withUIContext
+                        progressDialog.dismiss()
+                        val message = if (result.ok) {
+                            getString(
+                                R.string.translation_batch_done,
+                                result.glossaryEntries,
+                                result.translatedCount,
+                                result.notextCount,
+                                result.errorCount,
+                            )
+                        } else {
+                            getString(
+                                R.string.translation_batch_failed,
+                                result.errorMessage ?: "unknown error",
+                            )
+                        }
+                        AlertDialog.Builder(this@GalleryActivity)
+                            .setTitle(R.string.translation_batch_dialog_title)
+                            .setMessage(message)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    }
+                }
+                return@setItems
+            }
+            val tailPages = Settings.adTailPages
+            val scanGalleryLabel = getString(R.string.ad_scan_gallery, tailPages)
+            if (provider != null && items[which] in listOf(getString(R.string.ad_mark_page), getString(R.string.ad_mark_complete), scanGalleryLabel)) {
+                val action = items[which]
+                AlertDialog.Builder(this).setMessage(
+                    when (action) {
+                        getString(R.string.ad_mark_page) -> getString(R.string.ad_mark_confirm)
+                        scanGalleryLabel -> getString(R.string.ad_scan_confirm, tailPages)
+                        else -> getString(R.string.ad_complete_confirm, tailPages)
+                    },
+                ).setPositiveButton(android.R.string.ok) { _, _ ->
+                    lifecycleScope.launchIO {
+                        try {
+                            when (action) {
+                                getString(R.string.ad_mark_page) -> provider.markAd(page)
+                                scanGalleryLabel -> provider.scanAds(true)
+                                else -> provider.markAdComplete()
+                            }
+                            withUIContext { Toast.makeText(this@GalleryActivity, R.string.ad_action_done, Toast.LENGTH_LONG).show() }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            withUIContext { Toast.makeText(this@GalleryActivity, R.string.ad_action_failed, Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+                return@setItems
+            }
             when (which) {
                 0 -> {
-                    mGalleryProvider!!.removeCache(page)
-                    mGalleryProvider!!.forceRequest(page)
+                    if (provider?.isAd(page) == true) {
+                        AlertDialog.Builder(this).setMessage(R.string.ad_restore_confirm)
+                            .setPositiveButton(android.R.string.ok) { _, _ ->
+                                provider.removeCache(page)
+                                provider.forceRequest(page)
+                            }.setNegativeButton(android.R.string.cancel, null).show()
+                    } else {
+                        mGalleryProvider!!.removeCache(page)
+                        mGalleryProvider!!.forceRequest(page)
+                    }
                 }
                 1 -> shareImage(page)
                 2 -> copyImage(page)
@@ -1237,8 +1412,10 @@ class GalleryActivity :
         }
 
         private fun onTapErrorText(index: Int) {
-            if (mGalleryProvider != null) {
-                mGalleryProvider!!.forceRequest(index)
+            if ((mGalleryProvider as? EhGalleryProvider)?.isAd(index) == true) {
+                showPageDialog(index)
+            } else {
+                mGalleryProvider?.forceRequest(index)
             }
         }
 

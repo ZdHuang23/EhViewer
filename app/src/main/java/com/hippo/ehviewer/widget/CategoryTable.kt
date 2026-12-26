@@ -33,6 +33,7 @@ class CategoryTable @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : TableLayout(context, attrs),
+    View.OnClickListener,
     View.OnLongClickListener {
     private var mDoujinshi: CheckTextView
     private var mManga: CheckTextView
@@ -45,6 +46,7 @@ class CategoryTable @JvmOverloads constructor(
     private var mAsianPorn: CheckTextView
     private var mMisc: CheckTextView
     private var mOptions: Array<CheckTextView>
+    private var mOnCategoryChangeListener: ((Int) -> Unit)? = null
 
     init {
         LayoutInflater.from(context).inflate(R.layout.widget_category_table, this)
@@ -67,7 +69,19 @@ class CategoryTable @JvmOverloads constructor(
             mDoujinshi, mManga, mArtistCG, mGameCG, mWestern, mNonH, mImageSets, mCosplay, mAsianPorn, mMisc,
         )
         for (option in mOptions) {
+            option.setOnClickListener(this)
             option.setOnLongClickListener(this)
+        }
+    }
+
+    fun setOnCategoryChangeListener(listener: ((Int) -> Unit)?) {
+        mOnCategoryChangeListener = listener
+    }
+
+    override fun onClick(v: View) {
+        if (v is CheckTextView) {
+            v.isChecked = !v.isChecked
+            mOnCategoryChangeListener?.invoke(category)
         }
     }
 
@@ -79,6 +93,7 @@ class CategoryTable @JvmOverloads constructor(
                     option.isChecked = !checked
                 }
             }
+            mOnCategoryChangeListener?.invoke(category)
         }
         return true
     }
