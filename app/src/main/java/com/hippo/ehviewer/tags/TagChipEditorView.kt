@@ -31,7 +31,7 @@ class TagChipEditorView @JvmOverloads constructor(
     private val chipsScrollView: ScrollView
     private val chipGroup: ChipGroup
     private val input: AutoCompleteTextView
-    private val adapter: TagSuggestionAdapter
+    private val tagAdapter: TagSuggestionAdapter
     private var suppressTextWatcher = false
 
     init {
@@ -68,7 +68,7 @@ class TagChipEditorView @JvmOverloads constructor(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, 0)
         }
-        adapter = TagSuggestionAdapter(
+        tagAdapter = TagSuggestionAdapter(
             context = context,
             excludedKeys = { selectedKeys() },
             allowCustomEntry = true,
@@ -79,7 +79,7 @@ class TagChipEditorView @JvmOverloads constructor(
             isSingleLine = true
             threshold = 1
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setAdapter(adapter)
+            setAdapter(tagAdapter)
         }
         val addBtn = Button(context).apply {
             text = context.getString(R.string.search_tag_blocklist_add)
@@ -114,7 +114,7 @@ class TagChipEditorView @JvmOverloads constructor(
         addView(prefixScroll)
 
         input.setOnItemClickListener { _, _, position, _ ->
-            val replacement = adapter.getSuggestionReplacement(position) ?: input.text.toString()
+            val replacement = tagAdapter.getSuggestionReplacement(position) ?: input.text.toString()
             TagInputParser.parseWithAppDb(replacement)?.let { addTag(it) }
             clearInput()
             input.dismissDropDown()
