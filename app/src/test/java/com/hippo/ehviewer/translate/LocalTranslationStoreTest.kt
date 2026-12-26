@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.translate
 
-import com.hippo.unifile.UniFile
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
@@ -17,19 +16,23 @@ class LocalTranslationStoreTest {
     fun saveReadMetaAndClear() {
         val tempDir: File = Files.createTempDirectory("local_trans_store").toFile()
         try {
-            val galleryDir = requireNotNull(UniFile.fromFile(tempDir))
-            assertFalse(LocalTranslationStore.hasTranslatedPages(galleryDir))
-            assertNull(LocalTranslationStore.getTranslatedFile(galleryDir, 0))
+            assertFalse(LocalTranslationStore.hasTranslatedPages(tempDir))
+            assertNull(LocalTranslationStore.getTranslatedFile(tempDir, 0))
 
             val webpBytes = byteArrayOf(1, 2, 3, 4, 5)
-            val saved = LocalTranslationStore.saveTranslatedPage(galleryDir, 0, webpBytes, ".webp")
+            val saved = LocalTranslationStore.saveTranslatedPage(tempDir, 0, webpBytes, ".webp")
             assertNotNull(saved)
-            assertTrue(LocalTranslationStore.hasTranslatedPages(galleryDir))
+            assertTrue(LocalTranslationStore.hasTranslatedPages(tempDir))
 
-            val loaded = LocalTranslationStore.getTranslatedFile(galleryDir, 0)
+            val loaded = LocalTranslationStore.getTranslatedFile(tempDir, 0)
             assertNotNull(loaded)
-            val readBytes = File(tempDir, "${LocalTranslationStore.TRANSLATED_DIR_NAME}/00000001.webp").readBytes()
-            assertArrayEquals(webpBytes, readBytes)
+            assertArrayEquals(webpBytes, loaded!!.readBytes())
+
+            // Overwriting with another extension removes the stale file.
+            val pngBytes = byteArrayOf(9, 8, 7)
+            assertNotNull(LocalTranslationStore.saveTranslatedPage(tempDir, 0, pngBytes, ".png"))
+            assertFalse(File(tempDir, "${LocalTranslationStore.TRANSLATED_DIR_NAME}/00000001.webp").exists())
+            assertArrayEquals(pngBytes, LocalTranslationStore.getTranslatedFile(tempDir, 0)!!.readBytes())
 
             val meta = LocalTranslationMeta(
                 glossaryVersion = "abcd1234",
@@ -38,13 +41,13 @@ class LocalTranslationStoreTest {
                 notextPages = setOf(2, 5),
                 updatedAt = 123456789L,
             )
-            assertTrue(LocalTranslationStore.saveMeta(galleryDir, meta))
-            val readMeta = LocalTranslationStore.readMeta(galleryDir)
+            assertTrue(LocalTranslationStore.saveMeta(tempDir, meta))
+            val readMeta = LocalTranslationStore.readMeta(tempDir)
             assertEquals(meta, readMeta)
 
-            assertTrue(LocalTranslationStore.clear(galleryDir))
-            assertFalse(LocalTranslationStore.hasTranslatedPages(galleryDir))
-            assertNull(LocalTranslationStore.readMeta(galleryDir))
+            assertTrue(LocalTranslationStore.clear(tempDir))
+            assertFalse(LocalTranslationStore.hasTranslatedPages(tempDir))
+            assertNull(LocalTranslationStore.readMeta(tempDir))
         } finally {
             tempDir.deleteRecursively()
         }
