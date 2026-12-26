@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 
 from app.config import Settings
 from app.engines.base import EngineResult, TranslationEngine
+from app.glossary_store import GlossaryEntry
 from app.main import create_app
 from app.scheduler import GpuScheduler, QueueFullError
 
@@ -106,6 +107,64 @@ class RecordingEngine(TranslationEngine):
         with self._lock:
             self._loaded = False
             self.unload_count += 1
+
+
+class StubOcrEngine(TranslationEngine):
+    """Test engine returning deterministic OCR lines per image."""
+
+    def __init__(self) -> None:
+        self._loaded = True
+        self.calls = 0
+
+    @property
+    def name(self) -> str:
+        return "mock"
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._loaded
+
+    def translate(
+        self,
+        image_bytes: bytes,
+        source_lang: str,
+        target_lang: str,
+        max_side: int,
+        output_format: str,
+        webp_quality: int,
+        glossary_text: str = "",
+    ) -> EngineResult:
+        return EngineResult(image_bytes=b"RIFFmockwebp", text_regions=1)
+
+    def extract_texts(self, image_bytes: bytes, max_side: int = 2048) -> list[str]:
+        self.calls += 1
+        return [f"line-{self.calls}"]
+
+    def unload(self) -> None:
+        self._loaded = False
+
+
+class RecordingGlossaryExtractor:
+    """Test glossary extractor recording received page texts."""
+
+    def __init__(self) -> None:
+        self.last_page_texts: list[list[str]] = []
+        self.last_mode = "aba"
+        self.last_draft_ms = 12
+        self.last_align_ms = 34
+        self.last_ngl = 16
+
+    def extract(
+        self,
+        page_texts: list[list[str]],
+        source_lang: str = "ja",
+        target_lang: str = "zh-CN",
+        mode: str | None = None,
+    ) -> list[GlossaryEntry]:
+        self.last_page_texts = [list(p) for p in page_texts]
+        if mode:
+            self.last_mode = mode
+        return [GlossaryEntry(src="テスト", dst="测试", info=f"{len(page_texts)} pages")]
 
 
 def test_health_schema(tmp_path: Path) -> None:
@@ -456,3 +515,101 @@ def test_dashboard_html_status_and_clear(tmp_path: Path) -> None:
         assert clr.json() == {"ok": True}
         st2 = client.get("/v1/dashboard/status").json()
         assert st2["history"] == []
+
+
+def test_glossary_ocr_batch_and_finalize_flow(tmp_path: Path) -> None:
+    engine = StubOcrEngine()
+    extractor = RecordingGlossaryExtractor()
+    app = create_app(
+        settings=_make_settings(tmp_path, token="tok"),
+        engine=engine,
+        glossary_extractor=extractor,
+    )
+    img1 = _make_text_image_bytes(seed=1)
+    img2 = _make_text_image_bytes(seed=2)
+    img3 = _make_text_image_bytes(seed=3)
+    headers = {"Authorization": "Bearer tok"}
+    with TestClient(app) as client:
+        assert client.post("/v1/glossary/finalize", data={"gallery_id": "g1"}).status_code == 401
+        assert (
+            client.post("/v1/glossary/ocr_batch", files={"images": ("1.png", img1, "image/png")}, data={"gallery_id": "g1"}).status_code
+            == 401
+        )
+
+        # Finalize without session -> 404
+        missing = client.post("/v1/glossary/finalize", headers=headers, data={"gallery_id": "g1"})
+        assert missing.status_code == 404
+
+        b1 = client.post(
+            "/v1/glossary/ocr_batch",
+            headers=headers,
+            files=[
+                ("images", ("1.png", img1, "image/png")),
+                ("images", ("2.png", img2, "image/png")),
+            ],
+            data={"gallery_id": "g1", "reset": "true", "total_pages": "3"},
+        )
+        assert b1.status_code == 200
+        j1 = b1.json()
+        assert j1["batch_pages"] == 2
+        assert j1["accumulated_pages"] == 2
+        assert j1["batch_lines"] == 2
+
+        b2 = client.post(
+            "/v1/glossary/ocr_batch",
+            headers=headers,
+            files=[("images", ("3.png", img3, "image/png"))],
+            data={"gallery_id": "g1", "reset": "false", "total_pages": "3"},
+        )
+        assert b2.status_code == 200
+        j2 = b2.json()
+        assert j2["batch_pages"] == 1
+        assert j2["accumulated_pages"] == 3
+
+        fin = client.post(
+            "/v1/glossary/finalize",
+            headers=headers,
+            data={"gallery_id": "g1", "mode": "aba"},
+        )
+        assert fin.status_code == 200
+        fj = fin.json()
+        assert fj["gallery_id"] == "g1"
+        assert fj["pages_scanned"] == 3
+        assert fj["entries_count"] == 1
+        assert extractor.last_page_texts == [["line-1"], ["line-2"], ["line-3"]]
+
+        # Session should be cleared after finalize
+        fin2 = client.post("/v1/glossary/finalize", headers=headers, data={"gallery_id": "g1"})
+        assert fin2.status_code == 404
+
+
+def test_glossary_ocr_batch_reset_clears_previous_pages(tmp_path: Path) -> None:
+    engine = StubOcrEngine()
+    extractor = RecordingGlossaryExtractor()
+    app = create_app(
+        settings=_make_settings(tmp_path),
+        engine=engine,
+        glossary_extractor=extractor,
+    )
+    img = _make_text_image_bytes(seed=5)
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/v1/glossary/ocr_batch",
+            files=[("images", ("1.png", img, "image/png"))],
+            data={"gallery_id": "g2", "reset": "true"},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["accumulated_pages"] == 1
+
+        r2 = client.post(
+            "/v1/glossary/ocr_batch",
+            files=[("images", ("2.png", img, "image/png"))],
+            data={"gallery_id": "g2", "reset": "true"},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["accumulated_pages"] == 1
+
+        fin = client.post("/v1/glossary/finalize", data={"gallery_id": "g2"})
+        assert fin.status_code == 200
+        assert fin.json()["pages_scanned"] == 1
+        assert extractor.last_page_texts == [["line-2"]]

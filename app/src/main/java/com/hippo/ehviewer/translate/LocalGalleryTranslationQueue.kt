@@ -3,6 +3,8 @@ package com.hippo.ehviewer.translate
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
@@ -15,7 +17,10 @@ import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.openInputStream
 import com.hippo.yorozuya.SimpleHandler
+import java.io.ByteArrayOutputStream
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +32,11 @@ import kotlinx.coroutines.sync.withLock
 object LocalGalleryTranslationQueue {
     private const val TAG = "LocalTransQueue"
     private const val CHANNEL_ID = "eh_translate_results"
-    private const val MAX_GLOSSARY_SCAN_PAGES = 25
-    private const val MAX_GLOSSARY_PAYLOAD_BYTES = 20L * 1024L * 1024L
+    private const val MAX_GLOSSARY_SCAN_PAGES = 300
+    private const val OCR_BATCH_SIZE = 10
+    private const val OCR_MAX_SIDE = 2048
+    private const val OCR_JPEG_QUALITY = 85
+    private const val OCR_PASSTHROUGH_MAX_BYTES = 512 * 1024
     private val SUPPORTED_EXTS = setOf("jpg", "jpeg", "png", "webp")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -124,32 +132,54 @@ object LocalGalleryTranslationQueue {
         val token = Settings.translationServerToken
         val galleryId = "eh-${info.gid}"
 
-        // Step 1: Sample up to 25 pages (max 20 MB) for glossary unification (A -> B -> A)
-        val sampledForGlossary = sampleEvenly(pageFiles, MAX_GLOSSARY_SCAN_PAGES)
-        val glossaryPages = ArrayList<Pair<String, ByteArray>>()
-        var glossaryPayloadBytes = 0L
-        for ((idx, file, ext) in sampledForGlossary) {
-            val bytes = runCatching { file.openInputStream().use { it.readBytes() } }.getOrNull() ?: continue
-            if (TranslationPolicy.isGif(ext, bytes)) continue
-            if (glossaryPages.isNotEmpty() && glossaryPayloadBytes + bytes.size > MAX_GLOSSARY_PAYLOAD_BYTES) {
-                break
+        // Step 1: Streaming batch OCR (0 sampling up to 300 pages) + single A -> B -> A finalize
+        val scanTargets = if (pageFiles.size <= MAX_GLOSSARY_SCAN_PAGES) {
+            pageFiles
+        } else {
+            sampleEvenly(pageFiles, MAX_GLOSSARY_SCAN_PAGES)
+        }
+        var ocrOkPages = 0
+        val batches = scanTargets.chunked(OCR_BATCH_SIZE)
+        for ((batchIdx, batch) in batches.withIndex()) {
+            val batchPages = ArrayList<Pair<String, ByteArray>>(batch.size)
+            for ((idx, file, ext) in batch) {
+                val rawBytes = runCatching { file.openInputStream().use { it.readBytes() } }.getOrNull() ?: continue
+                if (TranslationPolicy.isGif(ext, rawBytes)) continue
+                val (ocrBytes, ocrExt) = prepareImageForOcr(rawBytes, ext)
+                batchPages.add("page_$idx.$ocrExt" to ocrBytes)
             }
-            glossaryPages.add("page_$idx.$ext" to bytes)
-            glossaryPayloadBytes += bytes.size
+            if (batchPages.isEmpty()) continue
+            try {
+                val batchRes = apiClient.ocrGlossaryBatch(
+                    serverUrl = serverUrl,
+                    token = token,
+                    galleryId = galleryId,
+                    pages = batchPages,
+                    reset = batchIdx == 0,
+                    totalPages = scanTargets.size,
+                )
+                if (batchRes.ok) {
+                    ocrOkPages += batchRes.batchPages
+                } else {
+                    Log.w(TAG, "Glossary OCR batch $batchIdx failed for $galleryId: ${batchRes.rawError}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Glossary OCR batch $batchIdx error for $galleryId (continuing)", e)
+            }
         }
 
         var glossaryVersion = ""
         var glossaryEntriesCount = 0
-        if (glossaryPages.isNotEmpty()) {
+        if (ocrOkPages > 0) {
             try {
-                val glossaryRes = apiClient.buildGalleryGlossary(
+                val glossaryRes = apiClient.finalizeGalleryGlossary(
                     serverUrl = serverUrl,
                     token = token,
                     galleryId = galleryId,
-                    pages = glossaryPages,
                     sourceLang = "ja",
                     targetLang = "zh-CN",
-                    maxPages = glossaryPages.size.coerceAtMost(MAX_GLOSSARY_SCAN_PAGES),
                     overwrite = true,
                     mode = "aba",
                 )
@@ -160,12 +190,12 @@ object LocalGalleryTranslationQueue {
                         .orEmpty()
                     glossaryEntriesCount = glossaryRes.entriesCount
                 } else {
-                    Log.w(TAG, "Glossary build failed for $galleryId: ${glossaryRes.rawError}")
+                    Log.w(TAG, "Glossary finalize failed for $galleryId: ${glossaryRes.rawError}")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Glossary build error for $galleryId (continuing)", e)
+                Log.w(TAG, "Glossary finalize error for $galleryId (continuing)", e)
             }
         }
 
@@ -231,6 +261,57 @@ object LocalGalleryTranslationQueue {
             errorCount = errorCount,
             errorMessage = if (translatedCount == 0 && errorCount > 0) "All pages failed" else null,
         )
+    }
+
+    private fun prepareImageForOcr(rawBytes: ByteArray, ext: String): Pair<ByteArray, String> {
+        val isJpeg = ext == "jpg" || ext == "jpeg"
+        var decoded: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width <= 0 || height <= 0) {
+                return rawBytes to ext
+            }
+            val maxDim = max(width, height)
+            if (isJpeg && maxDim <= OCR_MAX_SIDE && rawBytes.size <= OCR_PASSTHROUGH_MAX_BYTES) {
+                return rawBytes to "jpg"
+            }
+            var sampleSize = 1
+            while ((maxDim / sampleSize) > OCR_MAX_SIDE * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                ?: return rawBytes to ext
+            val decodedMax = max(decoded.width, decoded.height)
+            val target = if (decodedMax > OCR_MAX_SIDE) {
+                val ratio = OCR_MAX_SIDE.toFloat() / decodedMax.toFloat()
+                val newW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+                val newH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(decoded, newW, newH, true)
+                scaled
+            } else {
+                decoded
+            }
+            val out = ByteArrayOutputStream()
+            val ok = target.compress(Bitmap.CompressFormat.JPEG, OCR_JPEG_QUALITY, out)
+            if (ok && out.size() > 0) {
+                out.toByteArray() to "jpg"
+            } else {
+                rawBytes to ext
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "OCR downscale failed; falling back to raw bytes", t)
+            rawBytes to ext
+        } finally {
+            if (scaled != null && scaled !== decoded) {
+                scaled.recycle()
+            }
+            decoded?.recycle()
+        }
     }
 
     private fun <T> sampleEvenly(items: List<T>, maxCount: Int): List<T> {

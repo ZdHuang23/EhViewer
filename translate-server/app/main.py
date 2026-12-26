@@ -9,6 +9,7 @@ import signal
 import threading
 import time
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
@@ -35,6 +36,17 @@ from app.glossary_store import (
 from app.scheduler import GpuScheduler, QueueFullError
 
 logger = logging.getLogger(__name__)
+
+_GLOSSARY_SESSION_TTL_SEC = 1800.0
+_GLOSSARY_OCR_BATCH_MAX_IMAGES = 50
+
+
+@dataclass
+class _GlossarySession:
+    gallery_id: str
+    page_texts: list[list[str]]
+    total_pages: int
+    updated_at: float
 
 
 def _build_engine(settings: Settings) -> TranslationEngine:
@@ -100,6 +112,8 @@ def create_app(
         app_instance.state.cache = cache
         app_instance.state.glossary_store = glossary_store
         app_instance.state.glossary_extractor = active_extractor
+        app_instance.state.glossary_sessions = {}
+        app_instance.state.glossary_sessions_lock = threading.Lock()
         app_instance.state.dashboard = dashboard
         app_instance.state.engine = active_engine
         app_instance.state.scheduler = scheduler
@@ -423,6 +437,349 @@ def create_app(
             },
         )
 
+    def _prune_glossary_sessions(ttl_sec: float = _GLOSSARY_SESSION_TTL_SEC) -> None:
+        sessions: dict[str, _GlossarySession] = app_instance.state.glossary_sessions
+        lock: threading.Lock = app_instance.state.glossary_sessions_lock
+        cutoff = time.monotonic() - ttl_sec
+        with lock:
+            expired = [gid for gid, sess in sessions.items() if sess.updated_at < cutoff]
+            for gid in expired:
+                sessions.pop(gid, None)
+
+    def _run_glossary_llm_and_save(
+        *,
+        clean_gallery_id: str,
+        page_texts: list[list[str]],
+        source_lang: str,
+        target_lang: str,
+        normalized_mode: str,
+        active_cfg: Settings,
+        active_engine: TranslationEngine,
+        extractor: GlossaryExtractor,
+        glossary_store: GlossaryStore,
+        dashboard: DashboardTracker,
+    ) -> GalleryGlossary:
+        gpu_before = active_engine.gpu_info()
+        total_vram = int(gpu_before.get("vram_total_mb", 0))
+        used_vram = int(gpu_before.get("vram_used_mb", 0))
+        free_vram = max(0, total_vram - used_vram) if total_vram > 0 else 0
+
+        if total_vram > 0 and free_vram < active_cfg.glossary_min_free_vram_gpu_mb:
+            logger.info(
+                "Free VRAM (%d MiB) < threshold (%d MiB); unloading vision engine before glossary LLM.",
+                free_vram,
+                active_cfg.glossary_min_free_vram_gpu_mb,
+            )
+            active_engine.unload()
+
+        llm_started = time.perf_counter()
+        dashboard.update_task(
+            stage="LLM A→B→A 术语对齐中…",
+            current=len(page_texts),
+            total=len(page_texts),
+        )
+        entries = extractor.extract(
+            page_texts,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            mode=normalized_mode or None,
+        )
+        llm_ms = int((time.perf_counter() - llm_started) * 1000)
+        logger.info(
+            "GLOSSARY_LLM_DONE gallery=%s mode=%s entries=%d llm_ms=%d draft_ms=%d align_ms=%d ngl=%s",
+            clean_gallery_id,
+            getattr(extractor, "last_mode", normalized_mode or "ba"),
+            len(entries),
+            llm_ms,
+            int(getattr(extractor, "last_draft_ms", 0)),
+            int(getattr(extractor, "last_align_ms", 0)),
+            getattr(extractor, "last_ngl", None),
+        )
+        return glossary_store.save(
+            clean_gallery_id,
+            entries=entries,
+            pages_scanned=len(page_texts),
+        )
+
+    @app_instance.post("/v1/glossary/ocr_batch", dependencies=[Depends(verify_auth)])
+    async def glossary_ocr_batch(
+        request: Request,
+        gallery_id: str = Form(...),
+        images: list[UploadFile] = File(...),
+        reset: str = Form("false"),
+        total_pages: int = Form(0),
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        active_cfg: Settings = request.app.state.settings
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
+        sessions: dict[str, _GlossarySession] = request.app.state.glossary_sessions
+        sessions_lock: threading.Lock = request.app.state.glossary_sessions_lock
+
+        clean_gallery_id = gallery_id.strip()
+        if not clean_gallery_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="gallery_id must not be empty",
+            )
+        if not images or len(images) > _GLOSSARY_OCR_BATCH_MAX_IMAGES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"images must contain between 1 and {_GLOSSARY_OCR_BATCH_MAX_IMAGES} files",
+            )
+
+        max_bytes = active_cfg.max_image_mb * 1024 * 1024
+        batch_images: list[bytes] = []
+        for upload in images:
+            data = await upload.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Image exceeds max size of {active_cfg.max_image_mb} MB",
+                )
+            if not data:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Uploaded image '{upload.filename or ''}' is empty",
+                )
+            batch_images.append(data)
+
+        do_reset = _parse_bool(reset)
+        max_pages_cap = active_cfg.glossary_max_pages
+
+        def _run_ocr_batch() -> tuple[int, int, int]:
+            _prune_glossary_sessions()
+            with sessions_lock:
+                session = sessions.get(clean_gallery_id)
+                is_new = do_reset or session is None
+                if is_new:
+                    expected_total = max(total_pages, len(batch_images))
+                    if max_pages_cap > 0:
+                        expected_total = min(expected_total, max_pages_cap)
+                    session = _GlossarySession(
+                        gallery_id=clean_gallery_id,
+                        page_texts=[],
+                        total_pages=expected_total,
+                        updated_at=time.monotonic(),
+                    )
+                    sessions[clean_gallery_id] = session
+                elif total_pages > session.total_pages:
+                    session.total_pages = min(total_pages, max_pages_cap) if max_pages_cap > 0 else total_pages
+
+                existing_count = len(session.page_texts)
+                remaining = max(0, max_pages_cap - existing_count) if max_pages_cap > 0 else len(batch_images)
+                to_process = batch_images[:remaining]
+                expected_total = max(session.total_pages, existing_count + len(to_process))
+                session.total_pages = expected_total
+                session.updated_at = time.monotonic()
+
+            if is_new or existing_count == 0:
+                dashboard.start_task(
+                    kind="glossary",
+                    gallery_id=clean_gallery_id,
+                    stage=f"OCR 扫描中 ({existing_count}/{expected_total})",
+                    current=existing_count,
+                    total=expected_total,
+                )
+
+            batch_texts: list[list[str]] = []
+            for offset, img_bytes in enumerate(to_process, start=1):
+                lines = active_engine.extract_texts(img_bytes, max_side=2048)
+                batch_texts.append(lines)
+                done = existing_count + offset
+                dashboard.update_task(
+                    stage=f"OCR 扫描中 ({done}/{expected_total})",
+                    current=done,
+                    total=expected_total,
+                )
+                logger.info(
+                    "GLOSSARY_OCR_BATCH gallery=%s page=%d/%d regions=%d",
+                    clean_gallery_id,
+                    done,
+                    expected_total,
+                    len(lines),
+                )
+
+            with sessions_lock:
+                session = sessions.get(clean_gallery_id)
+                if session is None:
+                    session = _GlossarySession(
+                        gallery_id=clean_gallery_id,
+                        page_texts=[],
+                        total_pages=expected_total,
+                        updated_at=time.monotonic(),
+                    )
+                    sessions[clean_gallery_id] = session
+                session.page_texts.extend(batch_texts)
+                session.updated_at = time.monotonic()
+                accumulated_pages = len(session.page_texts)
+
+            batch_lines = sum(len(lines) for lines in batch_texts)
+            return len(batch_texts), accumulated_pages, batch_lines
+
+        try:
+            batch_pages, accumulated_pages, batch_lines = await scheduler.run_exclusive(_run_ocr_batch)
+        except QueueFullError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except EngineUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            logger.exception("Unhandled glossary OCR batch failure")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Glossary OCR batch failed: {exc}",
+            ) from exc
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return {
+            "gallery_id": clean_gallery_id,
+            "batch_pages": batch_pages,
+            "accumulated_pages": accumulated_pages,
+            "batch_lines": batch_lines,
+            "elapsed_ms": elapsed_ms,
+        }
+
+    @app_instance.post("/v1/glossary/finalize", dependencies=[Depends(verify_auth)])
+    async def glossary_finalize(
+        request: Request,
+        gallery_id: str = Form(...),
+        source_lang: str = Form("ja"),
+        target_lang: str = Form("zh-CN"),
+        overwrite: str = Form("true"),
+        mode: str = Form(""),
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        active_cfg: Settings = request.app.state.settings
+        glossary_store: GlossaryStore = request.app.state.glossary_store
+        active_engine: TranslationEngine = request.app.state.engine
+        extractor: GlossaryExtractor = request.app.state.glossary_extractor
+        scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
+        sessions: dict[str, _GlossarySession] = request.app.state.glossary_sessions
+        sessions_lock: threading.Lock = request.app.state.glossary_sessions_lock
+
+        clean_gallery_id = gallery_id.strip()
+        if not clean_gallery_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="gallery_id must not be empty",
+            )
+        normalized_mode = mode.strip().lower()
+        if normalized_mode and normalized_mode not in {"aba", "ba"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="mode must be 'aba', 'ba', or empty",
+            )
+
+        _prune_glossary_sessions()
+        do_overwrite = _parse_bool(overwrite)
+        if not do_overwrite:
+            existing = glossary_store.get(clean_gallery_id)
+            if existing.entries:
+                with sessions_lock:
+                    sessions.pop(clean_gallery_id, None)
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                return {
+                    "gallery_id": existing.gallery_id,
+                    "version": existing.version,
+                    "pages_scanned": existing.pages_scanned,
+                    "entries_count": len(existing.entries),
+                    "elapsed_ms": elapsed_ms,
+                    "entries": [entry.to_dict() for entry in existing.entries],
+                }
+
+        with sessions_lock:
+            session = sessions.pop(clean_gallery_id, None)
+        if session is None or not session.page_texts:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No OCR session found for gallery_id '{clean_gallery_id}'",
+            )
+
+        page_texts = session.page_texts
+
+        def _run_finalize() -> GalleryGlossary:
+            return _run_glossary_llm_and_save(
+                clean_gallery_id=clean_gallery_id,
+                page_texts=page_texts,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                normalized_mode=normalized_mode,
+                active_cfg=active_cfg,
+                active_engine=active_engine,
+                extractor=extractor,
+                glossary_store=glossary_store,
+                dashboard=dashboard,
+            )
+
+        try:
+            saved = await scheduler.run_exclusive(_run_finalize)
+        except QueueFullError as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail="队列已满",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except EngineUnavailableError as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail="引擎不可用",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail=f"失败: {str(exc)[:30]}",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
+            logger.exception("Unhandled glossary finalize failure")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Glossary finalize failed: {exc}",
+            ) from exc
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        dashboard.finish_task(
+            kind="glossary",
+            gallery_id=clean_gallery_id,
+            detail=f"统一 {len(saved.entries)} 条 ({saved.pages_scanned} 页)",
+            status="ok",
+            elapsed_ms=elapsed_ms,
+        )
+        return {
+            "gallery_id": saved.gallery_id,
+            "version": saved.version,
+            "pages_scanned": saved.pages_scanned,
+            "entries_count": len(saved.entries),
+            "elapsed_ms": elapsed_ms,
+            "mode": str(getattr(extractor, "last_mode", normalized_mode or "ba")),
+            "draft_ms": int(getattr(extractor, "last_draft_ms", 0)),
+            "align_ms": int(getattr(extractor, "last_align_ms", 0)),
+            "ngl": getattr(extractor, "last_ngl", None),
+            "entries": [entry.to_dict() for entry in saved.entries],
+        }
+
     @app_instance.post("/v1/glossary/build", dependencies=[Depends(verify_auth)])
     async def build_glossary(
         request: Request,
@@ -538,41 +895,17 @@ def create_app(
                 free_vram,
             )
 
-            if total_vram > 0 and free_vram < active_cfg.glossary_min_free_vram_gpu_mb:
-                logger.info(
-                    "Free VRAM (%d MiB) < threshold (%d MiB); unloading vision engine before glossary LLM.",
-                    free_vram,
-                    active_cfg.glossary_min_free_vram_gpu_mb,
-                )
-                active_engine.unload()
-
-            llm_started = time.perf_counter()
-            dashboard.update_task(
-                stage="LLM A→B→A 术语对齐中…",
-                current=len(selected_images),
-                total=len(selected_images),
-            )
-            entries = extractor.extract(
-                page_texts,
+            return _run_glossary_llm_and_save(
+                clean_gallery_id=clean_gallery_id,
+                page_texts=page_texts,
                 source_lang=source_lang,
                 target_lang=target_lang,
-                mode=normalized_mode or None,
-            )
-            llm_ms = int((time.perf_counter() - llm_started) * 1000)
-            logger.info(
-                "GLOSSARY_LLM_DONE gallery=%s mode=%s entries=%d llm_ms=%d draft_ms=%d align_ms=%d ngl=%s",
-                clean_gallery_id,
-                getattr(extractor, "last_mode", normalized_mode or "ba"),
-                len(entries),
-                llm_ms,
-                int(getattr(extractor, "last_draft_ms", 0)),
-                int(getattr(extractor, "last_align_ms", 0)),
-                getattr(extractor, "last_ngl", None),
-            )
-            return glossary_store.save(
-                clean_gallery_id,
-                entries=entries,
-                pages_scanned=len(selected_images),
+                normalized_mode=normalized_mode,
+                active_cfg=active_cfg,
+                active_engine=active_engine,
+                extractor=extractor,
+                glossary_store=glossary_store,
+                dashboard=dashboard,
             )
 
         try:
