@@ -426,3 +426,33 @@ def test_oversized_image_returns_413(tmp_path: Path) -> None:
             files={"image": ("huge.bin", oversized, "application/octet-stream")},
         )
         assert resp.status_code == 413
+
+
+def test_dashboard_html_status_and_clear(tmp_path: Path) -> None:
+    app = create_app(settings=_make_settings(tmp_path))
+    img = _make_text_image_bytes(seed=42)
+    with TestClient(app) as client:
+        html_resp = client.get("/")
+        assert html_resp.status_code == 200
+        assert "EhTranslate" in html_resp.text
+
+        tr = client.post(
+            "/v1/translate/page",
+            files={"image": ("p1.png", img, "image/png")},
+            data={"gallery_id": "eh-dash-test"},
+        )
+        assert tr.status_code == 200
+
+        st = client.get("/v1/dashboard/status")
+        assert st.status_code == 200
+        body = st.json()
+        assert body["status"] == "ok"
+        assert body["stats"]["total_pages_translated"] == 1
+        assert len(body["history"]) >= 1
+        assert isinstance(body["lan_urls"], list)
+
+        clr = client.post("/v1/dashboard/clear")
+        assert clr.status_code == 200
+        assert clr.json() == {"ok": True}
+        st2 = client.get("/v1/dashboard/status").json()
+        assert st2["history"] == []

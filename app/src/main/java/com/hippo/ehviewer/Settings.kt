@@ -137,6 +137,8 @@ object Settings {
     private const val DEFAULT_TRANSLATION_MAX_SIDE = 2048
     const val KEY_TRANSLATION_CACHE_SIZE_MB = "translation_cache_size_mb"
     private const val DEFAULT_TRANSLATION_CACHE_SIZE_MB = 512
+    const val KEY_PREFER_TRANSLATED_GALLERY = "translation_prefer_translated"
+    private const val DEFAULT_PREFER_TRANSLATED_GALLERY = true
 
     /********************
      ****** Download
@@ -629,6 +631,12 @@ object Settings {
         get() = getInt(KEY_TRANSLATION_CACHE_SIZE_MB, DEFAULT_TRANSLATION_CACHE_SIZE_MB).coerceAtLeast(32)
     fun putTranslationCacheSizeMb(value: Int) {
         putInt(KEY_TRANSLATION_CACHE_SIZE_MB, value.coerceAtLeast(32))
+    }
+
+    val preferTranslatedGallery: Boolean
+        get() = getBoolean(KEY_PREFER_TRANSLATED_GALLERY, DEFAULT_PREFER_TRANSLATED_GALLERY)
+    fun putPreferTranslatedGallery(value: Boolean) {
+        putBoolean(KEY_PREFER_TRANSLATED_GALLERY, value)
     }
 
     val downloadLocation: UniFile?

@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
+import signal
+import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 
 from app.cache import TranslationCache, compute_cache_key, compute_profile_hash
 from app.config import Settings
+from app.dashboard import DASHBOARD_HTML, DashboardTracker, check_llm_ready, get_lan_urls
 from app.engines.base import (
     EngineUnavailableError,
     TranslationEngine,
@@ -85,6 +89,8 @@ def create_app(
             if glossary_extractor is not None
             else _build_glossary_extractor(cfg)
         )
+        dashboard = DashboardTracker()
+        dashboard.attach_logger("app")
         scheduler = GpuScheduler(
             engine=active_engine,
             max_queue=cfg.max_queue,
@@ -94,6 +100,7 @@ def create_app(
         app_instance.state.cache = cache
         app_instance.state.glossary_store = glossary_store
         app_instance.state.glossary_extractor = active_extractor
+        app_instance.state.dashboard = dashboard
         app_instance.state.engine = active_engine
         app_instance.state.scheduler = scheduler
         await scheduler.start()
@@ -101,6 +108,7 @@ def create_app(
             yield
         finally:
             await scheduler.stop()
+            dashboard.detach_logger("app")
 
     app_instance = FastAPI(
         title="EH Translate Server",
@@ -129,10 +137,67 @@ def create_app(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+    @app_instance.get("/", response_class=HTMLResponse)
+    async def dashboard_home() -> HTMLResponse:
+        return HTMLResponse(content=DASHBOARD_HTML)
+
+    @app_instance.get("/v1/dashboard/status")
+    async def dashboard_status(request: Request) -> dict[str, Any]:
+        active_cfg: Settings = request.app.state.settings
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+        cache: TranslationCache = request.app.state.cache
+        dashboard: DashboardTracker = request.app.state.dashboard
+        gpu = active_engine.gpu_info()
+        return dashboard.snapshot(
+            engine_name=active_engine.name,
+            model_loaded=bool(active_engine.is_loaded),
+            gpu=gpu,
+            queue_depth=scheduler.queue_depth,
+            cache_entries=cache.count(),
+            lan_urls=get_lan_urls(active_cfg.port),
+            llm_ready=check_llm_ready(active_cfg.llm_base_url) if active_cfg.engine == "mit" else True,
+            llm_model=active_cfg.llm_model,
+        )
+
+    @app_instance.post("/v1/dashboard/unload")
+    async def dashboard_unload(request: Request) -> dict[str, Any]:
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+        await scheduler.run_exclusive(active_engine.unload)
+        return {"ok": True, "model_loaded": bool(active_engine.is_loaded)}
+
+    @app_instance.post("/v1/dashboard/clear")
+    async def dashboard_clear(request: Request) -> dict[str, Any]:
+        dashboard: DashboardTracker = request.app.state.dashboard
+        dashboard.clear_history()
+        return {"ok": True}
+
+    @app_instance.post("/v1/dashboard/shutdown")
+    async def dashboard_shutdown(request: Request) -> dict[str, Any]:
+        active_engine: TranslationEngine = request.app.state.engine
+        scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
+        dashboard.append_log("Shutdown requested from WebUI; unloading engine and exiting cleanly...")
+        try:
+            await scheduler.run_exclusive(active_engine.unload)
+        except Exception as exc:
+            logger.warning("Engine unload during shutdown failed: %s", exc)
+
+        def _terminate() -> None:
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+            except Exception:
+                os._exit(0)
+
+        threading.Timer(0.25, _terminate).start()
+        return {"ok": True, "message": "Shutting down gracefully"}
+
     @app_instance.get("/v1/health", dependencies=[Depends(verify_auth)])
     async def health(request: Request) -> dict[str, Any]:
         active_engine: TranslationEngine = request.app.state.engine
         scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
         cache: TranslationCache = request.app.state.cache
         gpu = active_engine.gpu_info()
         return {
@@ -164,6 +229,7 @@ def create_app(
         glossary_store: GlossaryStore = request.app.state.glossary_store
         active_engine: TranslationEngine = request.app.state.engine
         scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
 
         try:
             canonical_fmt, mime_type, _ = normalize_output_format(output_format)
@@ -214,6 +280,14 @@ def create_app(
             if cached is not None:
                 elapsed_ms = int((time.perf_counter() - started) * 1000)
                 if cached.is_notext:
+                    dashboard.record_event(
+                        kind="page",
+                        gallery_id=clean_gallery_id,
+                        detail="无字页 (缓存)",
+                        status="notext",
+                        elapsed_ms=elapsed_ms,
+                        cache="HIT",
+                    )
                     return Response(
                         status_code=status.HTTP_204_NO_CONTENT,
                         headers={
@@ -223,6 +297,15 @@ def create_app(
                             "X-Glossary-Version": glossary_version,
                         },
                     )
+                dashboard.record_event(
+                    kind="page",
+                    gallery_id=clean_gallery_id,
+                    detail=f"缓存命中 ({cached.text_regions} 处)",
+                    status="ok",
+                    elapsed_ms=elapsed_ms,
+                    cache="HIT",
+                    regions=cached.text_regions,
+                )
                 return Response(
                     content=cached.image_bytes or b"",
                     status_code=status.HTTP_200_OK,
@@ -235,6 +318,13 @@ def create_app(
                     },
                 )
 
+        dashboard.start_task(
+            kind="page",
+            gallery_id=clean_gallery_id,
+            stage="正在检测与翻译…",
+            current=0,
+            total=1,
+        )
         try:
             result = await scheduler.submit(
                 cache_key=cache_key,
@@ -248,16 +338,37 @@ def create_app(
                 glossary_text=glossary_text,
             )
         except QueueFullError as exc:
+            dashboard.finish_task(
+                kind="page",
+                gallery_id=clean_gallery_id,
+                detail="队列已满",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
         except EngineUnavailableError as exc:
+            dashboard.finish_task(
+                kind="page",
+                gallery_id=clean_gallery_id,
+                detail="引擎不可用",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
         except Exception as exc:
+            dashboard.finish_task(
+                kind="page",
+                gallery_id=clean_gallery_id,
+                detail=f"失败: {str(exc)[:30]}",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             logger.exception("Unhandled translation failure")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -267,6 +378,14 @@ def create_app(
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if result.text_regions == 0 or result.image_bytes is None:
             cache.put_notext(cache_key)
+            dashboard.finish_task(
+                kind="page",
+                gallery_id=clean_gallery_id,
+                detail="无字页",
+                status="notext",
+                elapsed_ms=elapsed_ms,
+                cache="MISS",
+            )
             return Response(
                 status_code=status.HTTP_204_NO_CONTENT,
                 headers={
@@ -282,6 +401,15 @@ def create_app(
             result.image_bytes,
             output_format=canonical_fmt,
             text_regions=result.text_regions,
+        )
+        dashboard.finish_task(
+            kind="page",
+            gallery_id=clean_gallery_id,
+            detail=f"已译 ({result.text_regions} 处)",
+            status="ok",
+            elapsed_ms=elapsed_ms,
+            cache="MISS",
+            regions=result.text_regions,
         )
         return Response(
             content=result.image_bytes,
@@ -312,6 +440,7 @@ def create_app(
         active_engine: TranslationEngine = request.app.state.engine
         extractor: GlossaryExtractor = request.app.state.glossary_extractor
         scheduler: GpuScheduler = request.app.state.scheduler
+        dashboard: DashboardTracker = request.app.state.dashboard
 
         clean_gallery_id = gallery_id.strip()
         if not clean_gallery_id:
@@ -369,10 +498,22 @@ def create_app(
 
         def _run_build() -> GalleryGlossary:
             ocr_started = time.perf_counter()
+            dashboard.start_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                stage="OCR 扫描中…",
+                current=0,
+                total=len(selected_images),
+            )
             page_texts: list[list[str]] = []
             for idx, img_bytes in enumerate(selected_images, start=1):
                 lines = active_engine.extract_texts(img_bytes, max_side=2048)
                 page_texts.append(lines)
+                dashboard.update_task(
+                    stage=f"OCR 扫描中 ({idx}/{len(selected_images)})",
+                    current=idx,
+                    total=len(selected_images),
+                )
                 logger.info(
                     "GLOSSARY_OCR gallery=%s page=%d/%d regions=%d",
                     clean_gallery_id,
@@ -406,6 +547,11 @@ def create_app(
                 active_engine.unload()
 
             llm_started = time.perf_counter()
+            dashboard.update_task(
+                stage="LLM A→B→A 术语对齐中…",
+                current=len(selected_images),
+                total=len(selected_images),
+            )
             entries = extractor.extract(
                 page_texts,
                 source_lang=source_lang,
@@ -432,16 +578,37 @@ def create_app(
         try:
             saved = await scheduler.run_exclusive(_run_build)
         except QueueFullError as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail="队列已满",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
         except EngineUnavailableError as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail="引擎不可用",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
         except Exception as exc:
+            dashboard.finish_task(
+                kind="glossary",
+                gallery_id=clean_gallery_id,
+                detail=f"失败: {str(exc)[:30]}",
+                status="error",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
             logger.exception("Unhandled glossary build failure")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -449,6 +616,13 @@ def create_app(
             ) from exc
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        dashboard.finish_task(
+            kind="glossary",
+            gallery_id=clean_gallery_id,
+            detail=f"统一 {len(saved.entries)} 条 ({saved.pages_scanned} 页)",
+            status="ok",
+            elapsed_ms=elapsed_ms,
+        )
         return {
             "gallery_id": saved.gallery_id,
             "version": saved.version,

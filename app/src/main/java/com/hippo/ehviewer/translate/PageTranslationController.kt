@@ -44,7 +44,7 @@ class PageTranslationController(
         get() = galleryDirProvider()?.let { LocalTranslationStore.hasTranslatedPages(it) } == true
 
     @Volatile
-    var isShowingTranslated: Boolean = hasTranslatedPages
+    var isShowingTranslated: Boolean = hasTranslatedPages && Settings.preferTranslatedGallery
         private set
 
     fun getTranslatedFile(index: Int): UniFile? {
@@ -55,6 +55,14 @@ class PageTranslationController(
 
     fun toggleShowTranslated(): Boolean {
         val next = if (isShowingTranslated) false else hasTranslatedPages
+        isShowingTranslated = next
+        Settings.putPreferTranslatedGallery(next)
+        return next
+    }
+
+    fun setShowingTranslated(enabled: Boolean): Boolean {
+        Settings.putPreferTranslatedGallery(enabled)
+        val next = enabled && hasTranslatedPages
         isShowingTranslated = next
         return next
     }

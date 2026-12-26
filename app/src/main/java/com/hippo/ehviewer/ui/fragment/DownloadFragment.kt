@@ -18,9 +18,11 @@ package com.hippo.ehviewer.ui.fragment
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.SwitchPreferenceCompat
@@ -29,11 +31,14 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.tags.GalleryTagDatabase
 import com.hippo.ehviewer.tags.TagSyncWorker
+import com.hippo.ehviewer.translate.TranslationApiClient
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.unifile.UniFile
 import com.hippo.util.ExceptionUtils
+import com.hippo.util.launchIO
 import com.hippo.util.launchNonCancellable
+import com.hippo.util.withUIContext
 import kotlinx.coroutines.launch
 
 class DownloadFragment : BasePreferenceFragment() {
@@ -251,6 +256,67 @@ class DownloadFragment : BasePreferenceFragment() {
                 showTip(R.string.error_cant_find_activity, BaseScene.LENGTH_SHORT)
             }
             true
+        }
+        findPreference<EditTextPreference>(Settings.KEY_TRANSLATION_SERVER_URL)?.apply {
+            setOnBindEditTextListener { editText ->
+                editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                editText.hint = "http://192.168.31.71:5050"
+            }
+        }
+        findPreference<EditTextPreference>(Settings.KEY_TRANSLATION_SERVER_TOKEN)?.apply {
+            setOnBindEditTextListener { editText ->
+                editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                editText.hint = getString(R.string.settings_read_translation_token_unset)
+            }
+            summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                if (pref.text.isNullOrBlank()) {
+                    getString(R.string.settings_read_translation_token_unset)
+                } else {
+                    getString(R.string.settings_read_translation_token_set)
+                }
+            }
+        }
+        findPreference<Preference>("translation_test_connection")?.setOnPreferenceClickListener {
+            testTranslationConnection()
+            true
+        }
+    }
+
+    private fun testTranslationConnection() {
+        val serverUrl = Settings.translationServerUrl
+        if (serverUrl.isBlank()) {
+            showTip(R.string.settings_read_translation_url_empty, BaseScene.LENGTH_SHORT)
+            return
+        }
+        val token = Settings.translationServerToken
+        showTip(R.string.settings_read_translation_testing, BaseScene.LENGTH_SHORT)
+        val apiClient = TranslationApiClient()
+        lifecycleScope.launchIO {
+            val result = apiClient.checkHealth(serverUrl, token)
+            withUIContext {
+                if (!isAdded) return@withUIContext
+                val message = if (result.ok) {
+                    getString(
+                        R.string.settings_read_translation_test_ok,
+                        result.gpuName.ifBlank { "Unknown" },
+                        result.vramUsedMb,
+                        result.vramTotalMb,
+                        result.engine.ifBlank { "Unknown" },
+                        result.queueDepth,
+                        result.cacheEntries,
+                    )
+                } else {
+                    getString(
+                        R.string.settings_read_translation_test_fail,
+                        result.rawError ?: "Unknown error",
+                    )
+                }
+                AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.settings_read_translation_test)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
         }
     }
 

@@ -533,6 +533,7 @@ class DownloadsScene :
         setMenuItemChecked(R.id.action_grid_mode, gridMode)
         setMenuItemChecked(R.id.action_starred_only, starredOnly)
         setMenuItemChecked(R.id.action_followed_uploaders_only, followedUploadersOnly)
+        setMenuItemChecked(R.id.action_prefer_translated, Settings.preferTranslatedGallery)
         setMenuItemVisible(R.id.action_author_sort, isFolderLevel())
     }
 
@@ -641,6 +642,16 @@ class DownloadsScene :
                 item.isChecked = followedUploadersOnly
                 updateForLabel()
                 updateView()
+                return true
+            }
+            R.id.action_prefer_translated -> {
+                val next = !Settings.preferTranslatedGallery
+                Settings.putPreferTranslatedGallery(next)
+                item.isChecked = next
+                showTip(
+                    if (next) R.string.translation_switched_to_translated else R.string.translation_switched_to_original,
+                    LENGTH_SHORT,
+                )
                 return true
             }
             R.id.action_author_sort -> {
@@ -1041,7 +1052,7 @@ class DownloadsScene :
             var gidList: LongList? = null
             var downloadInfoList: MutableList<DownloadInfo>? = null
             val collectGid = position == 2 || position == 3 || position == 4 // Start, Stop, Delete
-            val collectDownloadInfo = position == 1 || position == 4 || position == 5 || position == 6 // Pin, Delete, Move, Edit Tags
+            val collectDownloadInfo = position == 1 || position == 4 || position == 5 || position == 6 || position == 7 // Pin, Delete, Move, Edit Tags, Translate
             if (collectGid) {
                 gidList = LongList()
             }
@@ -1135,6 +1146,23 @@ class DownloadsScene :
                         updateForLabel()
                         updateView()
                     }.show()
+                }
+                // Translate offline (async queue, multi-select)
+                7 -> {
+                    val targets = downloadInfoList?.toList().orEmpty()
+                    recyclerView.outOfCustomChoiceMode()
+                    if (targets.isEmpty()) return
+                    if (Settings.translationServerUrl.isBlank()) {
+                        showTip(R.string.settings_read_translation_url_empty, LENGTH_SHORT)
+                        return
+                    }
+                    val count = com.hippo.ehviewer.translate.LocalGalleryTranslationQueue.enqueue(
+                        context = context,
+                        galleries = targets,
+                    )
+                    if (count > 0) {
+                        showTip(getString(R.string.translation_enqueued_batch, count), LENGTH_SHORT)
+                    }
                 }
             }
         }

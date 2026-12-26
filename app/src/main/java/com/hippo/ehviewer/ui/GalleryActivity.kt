@@ -1262,6 +1262,7 @@ class GalleryActivity :
         private val mReadingFullscreen: Switch = view.findViewById(R.id.reading_fullscreen)
         private val mCustomScreenLightness: Switch = view.findViewById(R.id.custom_screen_lightness)
         private val mScreenLightness: SeekBar = view.findViewById(R.id.screen_lightness)
+        private val mShowTranslatedGallery: Switch = view.findViewById(R.id.show_translated_gallery)
 
         init {
             mScreenRotation.setSelection(Settings.screenRotation)
@@ -1291,6 +1292,7 @@ class GalleryActivity :
             }
             mScreenLightness.progress = Settings.screenLightness
             mScreenLightness.visibility = if (Settings.customScreenLightness) View.VISIBLE else View.GONE
+            mShowTranslatedGallery.isChecked = Settings.preferTranslatedGallery
         }
 
         override fun onClick(dialog: DialogInterface, which: Int) {
@@ -1315,6 +1317,7 @@ class GalleryActivity :
             val readingFullscreen = mReadingFullscreen.isChecked
             val customScreenLightness = mCustomScreenLightness.isChecked
             val screenLightness = mScreenLightness.progress
+            val preferTranslated = mShowTranslatedGallery.isChecked
             val oldReadingFullscreen = Settings.readingFullscreen
             val oldReadTheme = Settings.readTheme
             Settings.putScreenRotation(screenRotation)
@@ -1334,6 +1337,8 @@ class GalleryActivity :
             Settings.putReadingFullscreen(readingFullscreen)
             Settings.putCustomScreenLightness(customScreenLightness)
             Settings.putScreenLightness(screenLightness)
+            (mGalleryProvider as? EhGalleryProvider)?.setShowingTranslated(preferTranslated, mCurrentIndex)
+                ?: Settings.putPreferTranslatedGallery(preferTranslated)
             requestedOrientation = when (screenRotation) {
                 0 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT

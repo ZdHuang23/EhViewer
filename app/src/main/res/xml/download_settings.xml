@@ -123,4 +123,36 @@
         <SwitchPreferenceCompat android:key="ad_paused" android:defaultValue="false" android:title="@string/ad_pause" app:iconSpaceReserved="false" />
         <Preference android:key="ad_status" android:title="@string/ad_status" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
+    <PreferenceCategory
+        android:title="@string/settings_read_translation_category"
+        app:iconSpaceReserved="false"
+        android:layout="@layout/preference_tag_category">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="translation_prefer_translated"
+            android:summary="@string/settings_translation_prefer_translated_summary"
+            android:title="@string/settings_translation_prefer_translated"
+            app:iconSpaceReserved="false" />
+
+        <EditTextPreference
+            android:dialogTitle="@string/settings_read_translation_server_url"
+            android:key="translation_server_url"
+            android:title="@string/settings_read_translation_server_url"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            android:dialogTitle="@string/settings_read_translation_server_token"
+            android:key="translation_server_token"
+            android:title="@string/settings_read_translation_server_token"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="translation_test_connection"
+            android:summary="@string/settings_read_translation_test_summary"
+            android:title="@string/settings_read_translation_test"
+            app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
 </PreferenceScreen>

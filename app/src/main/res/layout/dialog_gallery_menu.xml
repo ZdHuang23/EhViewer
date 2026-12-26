@@ -255,5 +255,12 @@
             android:layout_height="wrap_content"
             android:max="200" />
 
+        <Switch
+            android:id="@+id/show_translated_gallery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_translation_prefer_translated"
+            android:textColor="?android:attr/textColorPrimary" />
+
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

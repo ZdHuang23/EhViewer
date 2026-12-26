@@ -156,6 +156,12 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         return showing
     }
 
+    fun setShowingTranslated(enabled: Boolean, currentPage: Int): Boolean {
+        val showing = translationController.setShowingTranslated(enabled)
+        refreshVisiblePages(currentPage)
+        return showing
+    }
+
     suspend fun translateLocalGallery(
         currentPage: Int,
         onProgress: (BatchTranslationProgress) -> Unit,

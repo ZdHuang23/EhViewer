@@ -29,7 +29,7 @@
 
         <item
             android:id="@+id/nav_followed_uploaders"
-            android:icon="@drawable/v_eh_subscription_black_x24"
+            android:icon="@drawable/v_person_follow_x24"
             android:title="@string/followed_uploaders_timeline" />
 
         <item
